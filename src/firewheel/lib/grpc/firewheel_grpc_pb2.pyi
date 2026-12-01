@@ -20,7 +20,7 @@ class GetInfoResponse(_message.Message):
     version: str
     uptime: float
     experiment_running: bool
-    def __init__(self, version: _Optional[str] = ..., uptime: _Optional[float] = ..., experiment_running: bool = ...) -> None: ...
+    def __init__(self, version: _Optional[str] = ..., uptime: _Optional[float] = ..., experiment_running: _Optional[bool] = ...) -> None: ...
 
 class DestroyAllVMMappingsResponse(_message.Message):
     __slots__ = ()
@@ -88,7 +88,7 @@ class VMMapping(_message.Message):
     has_execution_issues: bool
     execution_issue_count: int
     last_execution_issue: str
-    def __init__(self, db: _Optional[str] = ..., server_uuid: _Optional[str] = ..., server_name: _Optional[str] = ..., control_ip: _Optional[str] = ..., state: _Optional[str] = ..., current_time: _Optional[str] = ..., has_execution_issues: bool = ..., execution_issue_count: _Optional[int] = ..., last_execution_issue: _Optional[str] = ...) -> None: ...
+    def __init__(self, db: _Optional[str] = ..., server_uuid: _Optional[str] = ..., server_name: _Optional[str] = ..., control_ip: _Optional[str] = ..., state: _Optional[str] = ..., current_time: _Optional[str] = ..., has_execution_issues: _Optional[bool] = ..., execution_issue_count: _Optional[int] = ..., last_execution_issue: _Optional[str] = ...) -> None: ...
 
 class CountVMMappingsNotReadyResponse(_message.Message):
     __slots__ = ("db", "count")
