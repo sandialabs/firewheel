@@ -1,0 +1,32 @@
+# Ensure the committed gRPC stubs match firewheel_grpc.proto and the pinned
+# grpcio-tools version. If this fails, run `tox -e protobuf` and commit the result.
+
+name: Protobuf
+
+on:
+  push:
+    branches: [ "*" ]
+  pull_request:
+    branches: [ "main" ]
+
+permissions:
+  contents: read
+
+jobs:
+  check-stubs:
+    name: Check generated gRPC stubs
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+    - name: Set up Python
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+      with:
+        python-version: '3.x'
+    - name: Prepare to use tox-based environments
+      # zizmor: ignore[unpinned-uses] sandialabs/firewheel_ci is org-controlled; v1 is the intentionally maintained stable interface for FIREWHEEL consumers.
+      uses: sandialabs/firewheel_ci/.github/actions/prepare-tox@v1
+    - name: Regenerate stubs and check for drift
+      run: |
+        tox -e protobuf-check
