@@ -272,8 +272,6 @@ if __name__ == "__main__":
         PATH = Path(args.path)
         REPO_ENTRY = {"path": str(PATH.resolve())}
 
-    SUCCESS = True
-
     if args.script:
         con.print(
             "[yellow]Running any Model Component install scripts. This could be "
@@ -305,6 +303,9 @@ if __name__ == "__main__":
         REPOS = RepositoryDb().list_repositories() if PATH is None else [REPO_ENTRY]
         RESULTS = run_install_scripts(REPOS, args.insecure, args.fail_fast)
         SUCCESS = print_summary(RESULTS, args.fail_fast)
+    else:
+        # No INSTALL scripts were run, so there is nothing that could have failed.
+        SUCCESS = True
 
     if PATH is not None and SUCCESS:
         install_repo(REPO_ENTRY)
