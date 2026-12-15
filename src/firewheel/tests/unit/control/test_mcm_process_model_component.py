@@ -241,20 +241,36 @@ class Grapher(AbstractPlugin):
         errors = mcm.process_model_component(comp, None)
         self.assertTrue(errors)
 
+    def test_uploads_files_by_default(self):
+        mcm = ModelComponentManager(repository_db=self.repository_db)
+        comp = mcm.get_default_component_for_attribute(self.c11_provides[0])
+        comp.upload_files = Mock()
 
-def test_upload_files_false_skips_upload_after_plugin_execution():
-    test_case = MCMProcessModelComponentTestCase()
-    test_case.setUp()
-    try:
-        mcm = ModelComponentManager(repository_db=test_case.repository_db)
-        comp = mcm.get_default_component_for_attribute(test_case.c11_provides[0])
+        errors, _graph = mcm.process_model_component(comp, None)
+
+        self.assertFalse(errors)
+        comp.upload_files.assert_called_once_with()
+
+    def test_upload_files_false_skips_upload_after_plugin_execution(self):
+        mcm = ModelComponentManager(repository_db=self.repository_db)
+        comp = mcm.get_default_component_for_attribute(self.c11_provides[0])
         comp.upload_files = Mock()
 
         errors, _graph = mcm.process_model_component(
             comp, None, dry_run=False, upload_files=False
         )
 
-        assert errors is False
+        self.assertFalse(errors)
         comp.upload_files.assert_not_called()
-    finally:
-        test_case.tearDown()
+
+    def test_dry_run_skips_upload_even_when_upload_requested(self):
+        mcm = ModelComponentManager(repository_db=self.repository_db)
+        comp = mcm.get_default_component_for_attribute(self.c11_provides[0])
+        comp.upload_files = Mock()
+
+        errors, _graph = mcm.process_model_component(
+            comp, None, dry_run=True, upload_files=True
+        )
+
+        self.assertFalse(errors)
+        comp.upload_files.assert_not_called()

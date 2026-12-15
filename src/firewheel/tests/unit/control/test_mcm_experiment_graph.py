@@ -5,10 +5,12 @@ import sys
 import shutil
 import tempfile
 import unittest
+from unittest.mock import Mock
 
 import yaml
 
 from firewheel.tests.unit.test_utils import cleanup_repo_db, initalize_repo_db
+from firewheel.control.experiment_graph import ExperimentGraph
 from firewheel.control.model_component_manager import (
     InvalidStateError,
     ModelComponentManager,
@@ -156,19 +158,49 @@ class Grapher(AbstractPlugin):
         expected_result = [c11_expected_result, c12_expected_result]
         self.assertEqual(expected_result, errors)
 
+    def _write_c11_graph_plugin(self):
+        plugin_str = """
+from firewheel.control.experiment_graph import AbstractPlugin, ExperimentGraph, Vertex
 
-def test_build_experiment_graph_result_returns_errors_and_graph():
-    test_case = MCMExperimentGraphTestCase()
-    test_case.setUp()
-    try:
-        mcm = ModelComponentManager(repository_db=test_case.repository_db)
-        comp = mcm.get_default_component_for_attribute(test_case.c11_provides[0])
+class Grapher(AbstractPlugin):
+    def run(self):
+        if self.g is None:
+            self.g = ExperimentGraph()
+        Vertex(self.g, name="c11-built")
+"""
+        with open(os.path.join(self.c11, "grapher.py"), "w", encoding="utf8") as f:
+            f.write(plugin_str)
+
+    def test_build_experiment_graph_result_returns_built_graph(self):
+        self._write_c11_graph_plugin()
+        mcm = ModelComponentManager(repository_db=self.repository_db)
+        comp = mcm.get_default_component_for_attribute(self.c11_provides[0])
         mcm.build_dependency_graph([comp])
 
         errors, graph = mcm.build_experiment_graph_result(upload_files=False)
 
-        assert graph is None
-        assert len(errors) == 1
-        assert errors[0]["model_component"] == test_case.c11_manifest["name"]
-    finally:
-        test_case.tearDown()
+        self.assertIsInstance(graph, ExperimentGraph)
+        self.assertIsNotNone(graph.find_vertex("c11-built"))
+        self.assertEqual(len(errors), 1)
+        self.assertEqual(errors[0]["model_component"], self.c11_manifest["name"])
+        self.assertFalse(errors[0]["errors"])
+
+    def test_build_experiment_graph_result_uploads_files_by_default(self):
+        mcm = ModelComponentManager(repository_db=self.repository_db)
+        comp = mcm.get_default_component_for_attribute(self.c11_provides[0])
+        comp.upload_files = Mock()
+        mcm.build_dependency_graph([comp])
+
+        mcm.build_experiment_graph_result()
+
+        comp.upload_files.assert_called_once_with()
+
+    def test_build_experiment_graph_result_skips_upload_when_disabled(self):
+        mcm = ModelComponentManager(repository_db=self.repository_db)
+        comp = mcm.get_default_component_for_attribute(self.c11_provides[0])
+        comp.upload_files = Mock()
+        mcm.build_dependency_graph([comp])
+
+        mcm.build_experiment_graph_result(upload_files=False)
+
+        comp.upload_files.assert_not_called()

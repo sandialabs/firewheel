@@ -1,15 +1,15 @@
 """Library helpers for building FIREWHEEL experiment graphs without launch."""
 
-from typing import Any, TypeAlias
+from typing import Any, TypeAlias, cast
 from datetime import datetime, timezone
 from dataclasses import asdict, dataclass
 
 from firewheel.control.model_component import ModelComponent
 from firewheel.control.experiment_graph import ExperimentGraph
 from firewheel.control.model_component_spec import (
-    ModelComponentSpec,
     ModelComponentInput,
     build_model_components,
+    parse_model_component_spec,
 )
 from firewheel.control.model_component_manager import ModelComponentManager
 from firewheel.control.model_component_dependency_graph import (
@@ -98,18 +98,20 @@ def build_experiment(
         console=console,
     )
     manager.build_dependency_graph(components, install_mcs=request.install_mcs)
-    dependency_graph = manager.dg
-    if dependency_graph is None:
-        raise RuntimeError("Dependency graph was not generated.")
+    # build_dependency_graph() always sets ``dg``; the cast only informs the
+    # type checker, which sees the attribute's initial ``None``.
+    dependency_graph = cast(ModelComponentDependencyGraph, manager.dg)
 
     errors, experiment_graph = manager.build_experiment_graph_result(
         dry_run=request.dry_run, upload_files=request.upload_files
     )
     execution = [ModelComponentExecutionRecord.from_record(record) for record in errors]
-    ordered_components = manager.get_ordered_model_component_list()
-    grouped_components = dict(dependency_graph.get_ordered_entity_list_with_grouping())
+    # Keep (component, grouping) pairs together: ModelComponent equality is by
+    # name/path, so keying by component would collapse repeated components.
+    ordered_with_grouping = dependency_graph.get_ordered_entity_list_with_grouping()
+    ordered_components = [mc for mc, _grouping in ordered_with_grouping]
     described_components = [
-        mc.describe(grouping=grouped_components.get(mc)) for mc in ordered_components
+        mc.describe(grouping=grouping) for mc, grouping in ordered_with_grouping
     ]
     dependency_graph_json = dependency_graph.get_graph_json()
     provenance: Provenance = {
@@ -154,11 +156,7 @@ def _describe_request(request: ExperimentBuildRequest) -> dict[str, Any]:
 
 
 def _describe_model_component_input(spec: ModelComponentInput) -> dict[str, Any]:
-    """Return a serializable description of a model component input."""
+    """Return a description of a model component input."""
     if isinstance(spec, str):
-        return ModelComponentSpec.from_args(spec).describe()
-    if isinstance(spec, ModelComponentSpec):
-        return spec.describe()
-    if isinstance(spec, ModelComponent):
-        return dict(spec.describe())
-    return {"type": type(spec).__name__, "value": repr(spec)}
+        spec = parse_model_component_spec(spec)
+    return spec.describe()

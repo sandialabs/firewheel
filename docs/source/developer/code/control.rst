@@ -41,6 +41,26 @@ model_component_manager.py
     :private-members:
     :exclude-members: __dict__,__weakref__,__module__
 
+model_component_spec.py
+-----------------------
+
+.. automodule:: firewheel.control.model_component_spec
+    :members:
+    :undoc-members:
+    :special-members:
+    :private-members:
+    :exclude-members: __dict__,__weakref__,__module__
+
+experiment_builder.py
+---------------------
+
+.. automodule:: firewheel.control.experiment_builder
+    :members:
+    :undoc-members:
+    :special-members:
+    :private-members:
+    :exclude-members: __dict__,__weakref__,__module__
+
 dependency_graph.py
 -------------------
 
