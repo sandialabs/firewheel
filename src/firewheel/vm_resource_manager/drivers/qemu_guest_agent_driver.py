@@ -386,21 +386,24 @@ class QemuGuestAgentDriver(AbstractDriver):
 
     def file_write_content(self, handle, content):
         """
-        Given content (i.e. ASCII data), write the content to a file inside
-        the VM. The given handle is a handle to an open file inside the
-        guest VM.
+        Given content, write the content to a file inside the VM. The given
+        handle is a handle to an open file inside the guest VM.
+
+        String content is UTF-8 encoded before being sent to the guest.
+        QGA reports the number of bytes written, so success is determined
+        by comparing against the encoded byte length rather than the
+        number of characters in the string.
 
         Args:
             handle (File): File handle returned from guest-file-open.
-            content (str): Content to write to file handle.
+            content (str | bytes): Content to write to file handle.
 
         Returns:
             bool: True on success, False on failure.
         """
 
-        b64_content = str(
-            base64.b64encode(bytes(content, "utf-8")), sys.getdefaultencoding()
-        )
+        raw_content = content if isinstance(content, bytes) else content.encode("utf-8")
+        b64_content = base64.b64encode(raw_content).decode("ascii")
         with self.lock:
             self.qga.settimeout(30)
             result = self.qga.cmd(
@@ -414,7 +417,7 @@ class QemuGuestAgentDriver(AbstractDriver):
             self.log.error(result["error"]["desc"])
             return False
 
-        if "count" in result and result["count"] == len(content):
+        if "count" in result and result["count"] == len(raw_content):
             return True
 
         self.log.error("Actual length and written length do not match!")
