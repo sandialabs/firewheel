@@ -229,6 +229,34 @@ class TestQemuGuestAgentDriver:
             ]
         )
 
+    @pytest.mark.parametrize(
+        "content",
+        ["cafe!", "café✓", "日本語\n", b"\xff\x00raw"],
+        ids=["ascii", "latin-and-symbol", "cjk", "bytes"],
+    )
+    def test_file_write_content_compares_byte_count(self, mock_driver, content):
+        raw = content if isinstance(content, bytes) else content.encode("utf-8")
+        # QGA reports the number of bytes written, not characters.
+        mock_driver.qga.cmd.return_value = {"return": {"count": len(raw)}}
+
+        assert mock_driver.file_write_content(10, content) is True
+
+        mock_driver.qga.cmd.assert_called_once_with(
+            "guest-file-write",
+            {"handle": 10, "buf-b64": base64.b64encode(raw).decode("ascii")},
+        )
+        mock_driver.log.error.assert_not_called()
+
+    def test_file_write_content_fails_on_short_write(self, mock_driver):
+        content = "café✓"
+        short_count = len(content.encode("utf-8")) - 1
+        mock_driver.qga.cmd.return_value = {"return": {"count": short_count}}
+
+        assert mock_driver.file_write_content(10, content) is False
+        mock_driver.log.error.assert_called_once_with(
+            "Actual length and written length do not match!"
+        )
+
     def test_file_write_from_file_resets_timeout_after_failed_attempt(
         self, mock_driver, tmp_path
     ):
