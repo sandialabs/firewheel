@@ -1,63 +1,50 @@
+import io
+import os
+import sys
 import json
+import subprocess
 from types import SimpleNamespace
 from unittest.mock import ANY, Mock
 
 import pytest
 
 import firewheel.cli.experiment as experiment
+from firewheel.control.model_component_spec import ModelComponentSpecError
 
 
-def test_get_mc_list_parses_model_component_arguments(monkeypatch):
-    created = []
+def test_get_mc_list_delegates_to_core_model_component_builder(monkeypatch):
+    builder = Mock(return_value=["mc"])
+    monkeypatch.setattr(experiment, "build_model_components", builder)
 
-    class FakeModelComponent:
-        def __init__(self, name, arguments, install):
-            self.name = name
-            self.arguments = arguments
-            self.install = install
-            created.append(self)
+    result = experiment.get_mc_list(["tests.vm_gen:3"], install_mcs=False)
 
-    monkeypatch.setattr(experiment, "ModelComponent", FakeModelComponent)
+    assert result == ["mc"]
+    builder.assert_called_once_with(["tests.vm_gen:3"], install_mcs=False)
 
-    result = experiment.get_mc_list(
-        ["tests.vm_gen:3:key=value"], install_mcs=False
+
+def test_get_mc_list_rejects_malformed_keyword_arguments(monkeypatch):
+    monkeypatch.setattr(
+        experiment,
+        "build_model_components",
+        Mock(side_effect=ModelComponentSpecError("bad args")),
     )
 
-    assert result == created
-    assert result[0].name == "tests.vm_gen"
-    assert result[0].arguments == {"plugin": {"key": "value", "": ["3"]}}
-    assert result[0].install is False
-
-
-def test_get_mc_list_parses_multiple_components(monkeypatch):
-    created = []
-
-    class FakeModelComponent:
-        def __init__(self, name, arguments, install):
-            self.name = name
-            self.arguments = arguments
-            self.install = install
-            created.append(self)
-
-    monkeypatch.setattr(experiment, "ModelComponent", FakeModelComponent)
-
-    result = experiment.get_mc_list(
-        ["tests.vm_gen:size=3", "minimega.launch"], install_mcs=None
-    )
-
-    assert result == created
-    assert result[0].name == "tests.vm_gen"
-    assert result[0].arguments == {"plugin": {"size": "3"}}
-    assert result[1].name == "minimega.launch"
-    assert result[1].arguments == {"plugin": {}}
-
-
-def test_get_mc_list_rejects_malformed_keyword_arguments():
     with pytest.raises(experiment.ExperimentHelperError) as excinfo:
         experiment.get_mc_list(["tests.vm_gen:a=b=c"], install_mcs=False)
 
     assert excinfo.value.error_type == "malformed_model_component_argument"
     assert excinfo.value.phase == "model_component_resolution"
+
+
+def test_get_mc_list_reports_real_parser_errors():
+    # Not mocked: checks the CLI is wired to the shared parser.
+    with pytest.raises(experiment.ExperimentHelperError) as excinfo:
+        experiment.get_mc_list(["tests.vm_gen:key=1:key=2"], install_mcs=False)
+
+    assert excinfo.value.error_type == "malformed_model_component_argument"
+    assert excinfo.value.phase == "model_component_resolution"
+    assert "given more than once" in excinfo.value.message
+    assert isinstance(excinfo.value.__cause__, ModelComponentSpecError)
 
 
 def test_create_cli_parser_accepts_expected_arguments():
@@ -204,6 +191,145 @@ def test_run_phase_with_capture_returns_result_and_output():
     assert stderr_text == ""
 
 
+def _stream_state():
+    return sys.stdout, sys.stderr, os.fstat(1).st_ino, os.fstat(2).st_ino
+
+
+def _open_fds():
+    return set(os.listdir("/proc/self/fd"))
+
+
+def test_output_capture_captures_fd_level_and_subprocess_output():
+    with experiment.OutputCapture() as capture:
+        print("py-out")
+        print("py-err", file=sys.stderr)
+        os.write(1, b"fd-out\n")
+        os.write(2, b"fd-err\n")
+        subprocess.run(["sh", "-c", "echo sub-out; echo sub-err >&2"], check=True)
+
+    assert capture.stdout == "py-out\nfd-out\nsub-out\n"
+    assert capture.stderr == "py-err\nfd-err\nsub-err\n"
+
+
+def test_output_capture_replaces_undecodable_bytes():
+    with experiment.OutputCapture() as capture:
+        os.write(1, b"ok \xff\n")
+
+    assert capture.stdout == "ok \ufffd\n"
+
+
+def test_output_capture_restores_streams_after_normal_exit():
+    before = _stream_state()
+
+    with experiment.OutputCapture():
+        assert _stream_state() != before
+
+    assert _stream_state() == before
+
+
+def test_output_capture_restores_streams_and_keeps_output_on_exception():
+    before = _stream_state()
+    capture = experiment.OutputCapture()
+
+    with pytest.raises(RuntimeError, match="boom"):
+        with capture:
+            print("before failure")
+            raise RuntimeError("boom")
+
+    assert _stream_state() == before
+    assert capture.stdout == "before failure\n"
+
+
+def test_output_capture_tolerates_body_closing_stdout():
+    before = _stream_state()
+
+    with experiment.OutputCapture() as capture:
+        print("before close")
+        sys.stdout.close()
+
+    assert _stream_state() == before
+    assert capture.stdout == "before close\n"
+
+
+def test_output_capture_tolerates_body_replacing_sys_streams():
+    before = _stream_state()
+
+    with experiment.OutputCapture() as capture:
+        sys.stdout = io.StringIO()
+        sys.stderr = io.StringIO()
+        os.write(1, b"fd-out\n")
+
+    assert _stream_state() == before
+    assert capture.stdout == "fd-out\n"
+
+
+def test_output_capture_exit_without_enter_is_noop():
+    assert experiment.OutputCapture().__exit__(None, None, None) is False
+
+
+def test_read_capture_returns_empty_string_when_file_unreadable():
+    tmp_file = Mock()
+    tmp_file.read.side_effect = OSError("unreadable")
+
+    assert experiment._read_capture(tmp_file) == ""
+
+
+@pytest.mark.skipif(
+    not os.path.isdir("/proc/self/fd"), reason="requires /proc/self/fd"
+)
+def test_output_capture_does_not_leak_fds():
+    before = _open_fds()
+
+    for _ in range(3):
+        with experiment.OutputCapture():
+            print("output")
+
+    assert _open_fds() == before
+
+
+@pytest.mark.skipif(
+    not os.path.isdir("/proc/self/fd"), reason="requires /proc/self/fd"
+)
+@pytest.mark.parametrize("target", ["dup", "dup2", "fdopen", "TemporaryFile"])
+def test_output_capture_releases_resources_when_setup_fails(monkeypatch, target):
+    module = experiment.tempfile if target == "TemporaryFile" else experiment.os
+    real = getattr(module, target)
+    before_streams = _stream_state()
+    before_fds = _open_fds()
+
+    # Fail on each successive call to ``target`` in turn, until setup succeeds
+    # without reaching the failure point.
+    fail_on = 1
+    while True:
+        calls = {"count": 0}
+
+        def failing(*args, _fail_on=fail_on, _calls=calls, **kwargs):
+            _calls["count"] += 1
+            if _calls["count"] == _fail_on:
+                raise OSError("injected failure")
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(module, target, failing)
+        capture = experiment.OutputCapture()
+        try:
+            capture.__enter__()
+        except OSError as exp:
+            assert str(exp) == "injected failure"
+        else:
+            monkeypatch.setattr(module, target, real)
+            capture.__exit__(None, None, None)
+            assert calls["count"] < fail_on
+            break
+        finally:
+            monkeypatch.setattr(module, target, real)
+
+        assert _stream_state() == before_streams
+        assert _open_fds() == before_fds
+        fail_on += 1
+
+    assert fail_on > 1
+
+
 def test_determine_active_experiment_skips_checks_without_restart(monkeypatch):
     monkeypatch.setattr(
         experiment.vrm_api,
@@ -310,17 +436,17 @@ def test_maybe_restart_environment_translates_restart_errors(monkeypatch):
 
 def test_run_experiment_calls_model_component_manager():
     mcm = Mock()
-    mcm.build_experiment_graph.return_value = ["result"]
+    mcm.build_experiment_graph_result.return_value = (["result"], None)
 
     result = experiment.run_experiment(mcm, Mock(), dry_run=True, is_profile=False)
 
     assert result == ["result"]
-    mcm.build_experiment_graph.assert_called_once_with(dry_run=True)
+    mcm.build_experiment_graph_result.assert_called_once_with(dry_run=True)
 
 
 def test_run_experiment_translates_plugin_argument_type_error():
     mcm = Mock()
-    mcm.build_experiment_graph.side_effect = TypeError("bad args")
+    mcm.build_experiment_graph_result.side_effect = TypeError("bad args")
     console = Mock()
 
     with pytest.raises(experiment.ExperimentHelperError) as excinfo:

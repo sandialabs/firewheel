@@ -17,6 +17,15 @@ by a colon (:). (i.e. ``<mc>:<name1>=<value1>:<name2>=<value2>`` or a combinatio
 of positional and named arguments ``<mc>:<value1>:<value2>:<named1>=<value3>``).
 **No spaces are allowed.**
 
+Because the colon separates arguments, argument values cannot contain a colon
+(e.g. an IPv6 address). To avoid silently passing the wrong arguments to a
+plugin, the following are rejected with an error:
+
+* an empty argument, such as ``<mc>:`` or ``<mc>::<value>``,
+* a named argument with no name, such as ``<mc>:=<value>``,
+* the same name given more than once, such as ``<mc>:<name>=1:<name>=2``, and
+* more than one ``=`` in an argument, such as ``<mc>:<name>=a=b``.
+
 The ordering of model components on the command line provides an explicit
 "depends" relationship among them. For example, ``firewheel experiment mc1 mc2``
 implies that *mc2* will run after *mc1*.

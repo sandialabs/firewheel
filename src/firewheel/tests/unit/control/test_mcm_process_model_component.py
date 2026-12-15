@@ -5,6 +5,7 @@ import sys
 import shutil
 import tempfile
 import unittest
+from unittest.mock import Mock
 
 import yaml
 
@@ -239,3 +240,37 @@ class Grapher(AbstractPlugin):
         sys.modules["test.model_component"] = None
         errors = mcm.process_model_component(comp, None)
         self.assertTrue(errors)
+
+    def test_uploads_files_by_default(self):
+        mcm = ModelComponentManager(repository_db=self.repository_db)
+        comp = mcm.get_default_component_for_attribute(self.c11_provides[0])
+        comp.upload_files = Mock()
+
+        errors, _graph = mcm.process_model_component(comp, None)
+
+        self.assertFalse(errors)
+        comp.upload_files.assert_called_once_with()
+
+    def test_upload_files_false_skips_upload_after_plugin_execution(self):
+        mcm = ModelComponentManager(repository_db=self.repository_db)
+        comp = mcm.get_default_component_for_attribute(self.c11_provides[0])
+        comp.upload_files = Mock()
+
+        errors, _graph = mcm.process_model_component(
+            comp, None, dry_run=False, upload_files=False
+        )
+
+        self.assertFalse(errors)
+        comp.upload_files.assert_not_called()
+
+    def test_dry_run_skips_upload_even_when_upload_requested(self):
+        mcm = ModelComponentManager(repository_db=self.repository_db)
+        comp = mcm.get_default_component_for_attribute(self.c11_provides[0])
+        comp.upload_files = Mock()
+
+        errors, _graph = mcm.process_model_component(
+            comp, None, dry_run=True, upload_files=True
+        )
+
+        self.assertFalse(errors)
+        comp.upload_files.assert_not_called()
