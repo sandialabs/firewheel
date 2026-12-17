@@ -19,6 +19,16 @@ configure_firewheel.py
     :private-members:
     :exclude-members: __dict__,__weakref__,__module__
 
+experiment.py
+-------------
+
+.. automodule:: firewheel.cli.experiment
+    :members:
+    :undoc-members:
+    :special-members:
+    :private-members:
+    :exclude-members: __dict__,__weakref__,__module__
+
 helper_group.py
 ---------------
 
