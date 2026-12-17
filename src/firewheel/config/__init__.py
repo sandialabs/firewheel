@@ -20,6 +20,8 @@ Examples:
     firewheel.log
 """
 
-from ._config import Config, FirewheelConfig
+from ._config import CONFIG_PATH_ENV_VAR, Config, FirewheelConfig
+
+__all__ = ["CONFIG_PATH_ENV_VAR", "Config", "FirewheelConfig", "config"]
 
 config: FirewheelConfig = Config().get_config()

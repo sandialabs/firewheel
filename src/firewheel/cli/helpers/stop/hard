@@ -183,7 +183,11 @@ FW_GROUP="$("$FIREWHEEL_PYTHON" "$FIREWHEEL" config get system.default_group)"
 sudo chown -R :"$FW_GROUP" "$MM_BASE"
 sudo chmod -R g=u "$MM_BASE"
 sudo chmod  g+s  "$MM_BASE" "${MM_BASE}/minimega"
-sudo pkill -f ".*vm_resource_handler.py"
+# The brackets keep the pattern from matching this command itself (e.g., when
+# `sudo` is a wrapper script), which would kill this section with SIGTERM.
+# pkill exits 1 when no process matched, which is expected here.
+sudo pkill -f "[v]m_resource_handler.py"
+[ $? -le 1 ]
 DONE
 
 

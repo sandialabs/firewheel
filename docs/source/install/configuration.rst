@@ -290,6 +290,18 @@ To get the value of ``{'cluster':{'compute':[]}}``, you can use the command::
 
 Please see :ref:`command_config_get` and :ref:`command_config_set` for more details.
 
+.. _config-file-location:
+
+***************************
+Configuration File Location
+***************************
+
+By default, the configuration is stored in ``src/firewheel/firewheel.yaml`` within the FIREWHEEL installation.
+To use a different file, set the ``FIREWHEEL_CONFIG`` environment variable to its path.
+If the file does not exist, it is created from the default configuration.
+FIREWHEEL passes ``FIREWHEEL_CONFIG`` to the Helpers that it runs on :ref:`cluster-nodes`.
+Processes that minimega starts with its ``background`` command (e.g., the gRPC server and the VM Resource Handlers) inherit minimega's environment, so ``FIREWHEEL_CONFIG`` must also be set for minimega.
+
 **************************
 Changing minimega Settings
 **************************
