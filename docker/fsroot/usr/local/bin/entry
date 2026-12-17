@@ -34,6 +34,25 @@ fi
 
 export HOME=/root
 
+# Use an external minimega (e.g., a separate minimega container shared with
+# other tools such as phenix) instead of starting one in this container.
+EXTERNAL_MM="${FIREWHEEL_EXTERNAL_MINIMEGA:-false}"
+
+# A FIREWHEEL config outside of the image (e.g., on a volume shared with the
+# minimega container) starts as a copy of this image's configuration.
+if [[ -n "${FIREWHEEL_CONFIG:-}" && ! -s "${FIREWHEEL_CONFIG}" ]]; then
+    mkdir -p "$(dirname "${FIREWHEEL_CONFIG}")"
+    cp "$(FIREWHEEL_CONFIG= firewheel config path)" "${FIREWHEEL_CONFIG}"
+fi
+
+# Set this first: with an external minimega, FIREWHEEL must not rewrite the
+# local minimega configuration when other settings change.
+if [[ "${EXTERNAL_MM}" == "true" ]]; then
+    firewheel config set -s minimega.managed False &>/dev/null
+else
+    firewheel config set -s minimega.managed True &>/dev/null
+fi
+
 FILEPATH="$(firewheel config get minimega.files_dir)"
 mkdir -p $FILEPATH
 
@@ -47,9 +66,17 @@ if [[ -n "${MM_BASE}" ]]; then
     firewheel config set -s minimega.base_dir "${MM_BASE}"
 fi
 
-grn "Starting minimega...       "
-/start-minimega.sh &>/dev/null
-gr "done"
+if [[ "${EXTERNAL_MM}" == "true" ]]; then
+    grn "Waiting for minimega...    "
+    until /opt/minimega/bin/minimega -base="$(firewheel config get minimega.base_dir)" -e version &>/dev/null; do
+        sleep 2
+    done
+    gr "done"
+else
+    grn "Starting minimega...       "
+    /start-minimega.sh &>/dev/null
+    gr "done"
+fi
 
 grn "Setting up FIREWHEEL...    "
 mkdir -p /tmp/firewheel
@@ -86,12 +113,31 @@ if tty -s; then
         # If a command was passed to the container, execute it
         "$@"
     fi
+elif [[ "${FIREWHEEL_KEEP_ALIVE:-false}" == "true" ]]; then
+    # Run as a long-lived service (e.g., with Docker Compose); use
+    # `docker exec -it <container> bash` to interact with FIREWHEEL.
+    gr "FIREWHEEL is ready. Keeping the container alive..."
+    # On `docker stop`, interrupt the wait and continue with the shutdown below
+    trap ':' TERM INT
+    sleep infinity &
+    wait $!
+    kill $! 2>/dev/null
 else
     # If it's not a TTY, it's likely a CI/CD job, in which case that job will
     # keep the container open after the end of this script. If there's ever a
     # use case for keeping the container alive when not in a TTY, this could be
     # changed
     yl "Not a TTY, exiting..."
+    exit 0
+fi
+
+if [[ "${EXTERNAL_MM}" == "true" ]]; then
+    # minimega (and its /tmp/minimega) belongs to another container, so do not
+    # kill processes or remove /tmp/*. Only stop FIREWHEEL's experiment.
+    grn "Stopping experiment...     "
+    firewheel stop &>/dev/null
+    gr "done"
+    gr "Container shutdown."
     exit 0
 fi
 

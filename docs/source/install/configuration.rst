@@ -319,6 +319,7 @@ When minimega is shared with other tools (e.g., `phenix <https://github.com/sand
 FIREWHEEL then only verifies that minimega is reachable, clears only its own namespace (``minimega.namespace``), never stops, restarts, or cleans minimega or restarts Open vSwitch, does not start miniweb, and does not modify the minimega configuration file.
 Each tool must use its own minimega namespace.
 FIREWHEEL sets minimega's active namespace, which is global to the minimega instance, so other tools should always name their namespace in their commands (e.g., ``minimega -namespace <name> -e ...``).
+See ``docker/docker-compose.shared-minimega.yml`` for a container-based example.
 
 **************************
 Changing minimega Settings
