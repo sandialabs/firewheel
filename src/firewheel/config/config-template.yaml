@@ -32,6 +32,7 @@ minimega:
     experiment_interface: ""
     files_dir: /tmp/minimega/files
     install_dir: /opt/minimega
+    managed: true
     namespace: firewheel
     use_gre: false
 python:

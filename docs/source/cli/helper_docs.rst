@@ -574,6 +574,8 @@ When run, this Helper identifies the ``control_bridge``, finds all ports which s
     Do not run this Helper while your experiment is running!
     It will have unintended consequences!
 
+If ``minimega.managed`` is ``False``, Open vSwitch belongs to the externally managed minimega, so this Helper does nothing.
+
 Arguments
 +++++++++
 
@@ -1238,6 +1240,11 @@ start
 
 Start the FIREWHEEL services (grpc and discovery) and set up the minimega environment.
 
+If ``minimega.managed`` is ``False`` (minimega is managed outside of FIREWHEEL,
+e.g., shared with other tools such as phenix), minimega is not started or
+cleared; this Helper only verifies that minimega is reachable, clears
+FIREWHEEL's namespace, and starts the gRPC server if it is not already running.
+
 .. _helper_status:
 
 status
@@ -1273,6 +1280,12 @@ It is important to note that this will destroy all virtual machines
 found on the system and likely any networking that is not "standard".
 Only use this if you want to clear the system independent of what
 FIREWHEEL's state thinks it is.
+
+If ``minimega.managed`` is ``False`` (minimega is managed outside of FIREWHEEL,
+e.g., shared with other tools such as phenix), minimega is **not** stopped,
+restarted, or cleaned, and the permissions of its base directory are not
+changed. Only FIREWHEEL's namespace, VM resource handlers, logs, and locks
+are cleaned up.
 
 It is almost always better to use :ref:`helper_stop` instead.
 

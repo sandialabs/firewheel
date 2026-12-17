@@ -16,6 +16,8 @@ When run, this Helper identifies the ``control_bridge``, finds all ports which s
     Do not run this Helper while your experiment is running!
     It will have unintended consequences!
 
+If ``minimega.managed`` is ``False``, Open vSwitch belongs to the externally managed minimega, so this Helper does nothing.
+
 Arguments
 +++++++++
 
@@ -39,6 +41,14 @@ if [ $bridge_exists -eq 1 ]; then
     exit 0
 else
     # Iterate over all the ports from the control bridge
+    MM_MANAGED="$("$FIREWHEEL_PYTHON" "$FIREWHEEL" config get minimega.managed 2>/dev/null)"
+    if [ "${MM_MANAGED,,}" = "false" ]; then
+        # Open vSwitch belongs to the externally managed minimega (and may be
+        # shared with other tools); minimega removes its taps itself when
+        # FIREWHEEL's namespace is cleared.
+        echo "minimega.managed is False; not cleaning the control_bridge=${CONTROL_BRIDGE}."
+        exit 0
+    fi
     echo "Cleaning up the control_bridge..."
     sudo systemctl restart openvswitch-switch
     for port in $(sudo ovs-vsctl list-ports $CONTROL_BRIDGE)

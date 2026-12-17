@@ -15,6 +15,12 @@ found on the system and likely any networking that is not "standard".
 Only use this if you want to clear the system independent of what
 FIREWHEEL's state thinks it is.
 
+If ``minimega.managed`` is ``False`` (minimega is managed outside of FIREWHEEL,
+e.g., shared with other tools such as phenix), minimega is **not** stopped,
+restarted, or cleaned, and the permissions of its base directory are not
+changed. Only FIREWHEEL's namespace, VM resource handlers, logs, and locks
+are cleaned up.
+
 It is almost always better to use :ref:`helper_stop` instead.
 
 Example
@@ -115,6 +121,12 @@ MM_PID=`cat $MM_BASE/minimega.pid 2> /dev/null`
 sudo rm -f "$LOG_DIR"/*.log
 sudo rm -f "$LOG_DIR"/*.mm
 
+MM_MANAGED="$("$FIREWHEEL_PYTHON" "$FIREWHEEL" config get minimega.managed 2>/dev/null)"
+if [ "${MM_MANAGED,,}" = "false" ]; then
+    echo "$(hostname): minimega.managed is False; not restarting or cleaning minimega."
+    exit 0
+fi
+
 # Try to stop and restart minimega (up to 5 times)
 counter=0
 until [ $counter -gt 5 ]
@@ -163,7 +175,10 @@ RUN Shell ON control
 #!/bin/bash
 LOG_DIR="$("$FIREWHEEL_PYTHON" "$FIREWHEEL" config get logging.root_dir)"
 sudo rm -f "$LOG_DIR"/*.log
-sudo systemctl restart minimega
+MM_MANAGED="$("$FIREWHEEL_PYTHON" "$FIREWHEEL" config get minimega.managed 2>/dev/null)"
+if [ "${MM_MANAGED,,}" != "false" ]; then
+    sudo systemctl restart minimega
+fi
 MM_INSTALL_DIR="$("$FIREWHEEL_PYTHON" "$FIREWHEEL" config get minimega.install_dir)"
 MM_BASE_DIR="$("$FIREWHEEL_PYTHON" "$FIREWHEEL" config get minimega.base_dir)"
 MINIMEGA_BIN="$MM_INSTALL_DIR/bin/minimega -base=$MM_BASE_DIR"
@@ -180,10 +195,17 @@ RUN Shell ON compute
 ## TODO: This shouldn't need to be done (should be taken care of by minimega)
 MM_BASE="$("$FIREWHEEL_PYTHON" "$FIREWHEEL" config get minimega.base_dir)"
 FW_GROUP="$("$FIREWHEEL_PYTHON" "$FIREWHEEL" config get system.default_group)"
-sudo chown -R :"$FW_GROUP" "$MM_BASE"
-sudo chmod -R g=u "$MM_BASE"
-sudo chmod  g+s  "$MM_BASE" "${MM_BASE}/minimega"
-sudo pkill -f ".*vm_resource_handler.py"
+MM_MANAGED="$("$FIREWHEEL_PYTHON" "$FIREWHEEL" config get minimega.managed 2>/dev/null)"
+if [ "${MM_MANAGED,,}" != "false" ]; then
+    sudo chown -R :"$FW_GROUP" "$MM_BASE"
+    sudo chmod -R g=u "$MM_BASE"
+    sudo chmod  g+s  "$MM_BASE" "${MM_BASE}/minimega"
+fi
+# The brackets keep the pattern from matching this command itself (e.g., when
+# `sudo` is a wrapper script), which would kill this section with SIGTERM.
+# pkill exits 1 when no process matched, which is expected here.
+sudo pkill -f "[v]m_resource_handler.py"
+[ $? -le 1 ]
 DONE
 
 

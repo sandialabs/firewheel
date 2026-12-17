@@ -76,8 +76,8 @@ Then once the environment is started, simply add that path as a new model compon
 By default, this container sets a number of configuration values for the user.
 Rather than describing them here, we refer to the following places:
 * FIREWHEEL settings are provided in both [firewheel.dockerfile](./firewheel.dockerfile) and [entry](./fsroot/usr/local/bin/entry).
-* minimega settings are provided in both [start-minimega.sh](./start-minimega.sh) and [minimega](./fsroot/etc/default/minimega).
-* miniweb settings are provided in both [start-minimega.sh](./start-minimega.sh).
+* minimega settings are provided in both [start-minimega.sh](./fsroot/start-minimega.sh) and [minimega](./fsroot/etc/default/minimega).
+* miniweb settings are provided in [start-minimega.sh](./fsroot/start-minimega.sh).
 
 The pre-built FIREWHEEL container accepts arguments to customize builds, with unset arguments defaulting to sensible defaults (the FIREWHEEL team's recommended settings).
 
@@ -111,8 +111,9 @@ However, we have also created a separate `firewheel` user that has a large `uid`
 
 To enable FIREWHEEL to work properly (without any modifications) the docker based implementation needed to avoid some FIREWHEEL/minimega required packages.
 These include:
-- `sudo` - and specifically `sudo systemctl`
-- `chgrp`
+- `sudo` - and specifically `sudo systemctl`, as there is no systemd in the container.
+  The wrapper emulates `systemctl start|stop|restart minimega` (starting minimega with [start-minimega.sh](./fsroot/start-minimega.sh) and stopping minimega and miniweb), ignores all other `systemctl` commands, and runs every other command directly.
+- `chgrp` - which does nothing.
 
 Therefore, we have created wrappers around these programs to adjust the behavior.
 However, the original programs have been kept/renamed to `<progname>-old` (e.g., `chgrp-old`).
@@ -121,7 +122,8 @@ Therefore, if these programs are needed, they are still available, but will not 
 ### Minimega Differences
 
 The minimega container provides a [`start-minimega.sh`](https://github.com/sandia-minimega/minimega/blob/master/docker/start-minimega.sh) script which is overwritten by a customized version in the FIREWHEEL container.
-The primary difference between these scripts is the addition of logging various errors and exiting early if minimega is already running.
+By default, the customized script starts Open vSwitch, miniweb, and minimega in the background, exits early if minimega is already running, and returns once minimega answers on its socket (or fails after 30 seconds), so that FIREWHEEL can use minimega right away.
+miniweb and minimega are detached from the script's output, so that a Helper which (re)starts minimega over SSH does not wait for them to exit.
 
 Additionally, we include a minimega environment variables configuration file (described above) which can be used/changed as needed.
 Within the container it is located at `/etc/default/minimega`.

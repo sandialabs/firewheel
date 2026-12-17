@@ -5,6 +5,7 @@ from decimal import Decimal
 
 import firewheel.cli.firewheel_cli
 import firewheel.lib.grpc.firewheel_grpc_server
+from firewheel.config import CONFIG_PATH_ENV_VAR
 from firewheel.cli.host_accessor import HostAccessor
 from firewheel.cli.executors.abstract_executor import AbstractExecutor
 
@@ -66,12 +67,14 @@ class Shell(AbstractExecutor):
                 "MM_CGROUP",
                 "MM_APPEND",
             }
+            # Also pass a non-default FIREWHEEL configuration file location
+            forwarded_vars = minimega_vars | {CONFIG_PATH_ENV_VAR}
 
-            # Concatenate minimega environment variables
+            # Concatenate the forwarded environment variables
             env_vars = [
                 *(
                     f"{env}={os.environ[env]}"
-                    for env in minimega_vars
+                    for env in sorted(forwarded_vars)
                     if env in os.environ
                 ),
                 f"FIREWHEEL={fw_path}",
