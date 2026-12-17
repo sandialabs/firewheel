@@ -20,6 +20,7 @@ Examples:
     firewheel.log
 """
 
+import os
 import shlex
 import shutil
 from typing import Final, TypedDict, cast
@@ -32,6 +33,7 @@ from rich.console import Console
 from firewheel.lib.utilities import strtobool
 
 CONFIG_MODULE_PATH = Path(__file__).parent
+CONFIG_PATH_ENV_VAR = "FIREWHEEL_CONFIG"
 
 
 class AnsibleConfig(TypedDict):
@@ -84,6 +86,7 @@ class MinimegaConfig(TypedDict):
     experiment_interface: str
     files_dir: str
     install_dir: str
+    managed: bool
     namespace: str
     use_gre: bool
 
@@ -166,8 +169,10 @@ class Config:
 
         Args:
             config_path (str): A specific path to locate the configuration file.
-                If this is not provided, it is assumed that the default file
-                location (``./firewheel.yaml``) is used.
+                If this is not provided, the path in the ``FIREWHEEL_CONFIG``
+                environment variable is used if it is set. Otherwise, it is
+                assumed that the default file location (``./firewheel.yaml``)
+                is used.
             writable (bool): Enable users to overwrite the configuration file
                 if this is ``True``. Defaults to ``False``.
 
@@ -182,6 +187,8 @@ class Config:
                 with caution to ensure that in-memory copies of the config are up-to-date.
         """
         # Handle arguments
+        if not config_path:
+            config_path = os.environ.get(CONFIG_PATH_ENV_VAR, "")
         self.config_path = (
             Path(config_path) if config_path else self._default_config_path
         )
@@ -284,7 +291,14 @@ class Config:
         ``/opt/minimega/misc/daemon/minimega.conf``. If there is a mismatch
         it is assumed that the FIREWHEEL config is correct and the minimega
         configuration will be updated accordingly.
+
+        If ``self.config["minimega"]["managed"]`` is ``False``, minimega is
+        managed outside of FIREWHEEL (e.g., a minimega container shared with
+        other tools) and its configuration is left untouched.
         """
+        if not self.minimega_managed():
+            return
+
         default_minimega_config_path = Path(
             f"{self.config['minimega']['install_dir']}/misc/daemon/minimega.conf"
         )
@@ -321,6 +335,21 @@ class Config:
                 f"The minimega config at {default_minimega_config_path} nor "
                 f"{default_minimega_docker_config_path} does not exist!"
             )
+
+    def minimega_managed(self) -> bool:
+        """Check whether FIREWHEEL manages the minimega instance it uses.
+
+        Configurations created before ``minimega.managed`` existed do not have
+        the key, and setting a key that is not in the file stores a string, so
+        a missing key means ``True`` and strings are parsed as booleans.
+
+        Returns:
+            bool: ``False`` if minimega is managed outside of FIREWHEEL.
+        """
+        managed = self.config["minimega"].get("managed", True)
+        if isinstance(managed, str):
+            return bool(strtobool(managed))
+        return bool(managed)
 
     def _update_minimega_config_value(
         self,

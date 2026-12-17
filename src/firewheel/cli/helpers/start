@@ -3,13 +3,30 @@ FIREWHEEL Team
 DONE
 DESCRIPTION
 Start the FIREWHEEL services (grpc and discovery) and set up the minimega environment.
+
+If ``minimega.managed`` is ``False`` (minimega is managed outside of FIREWHEEL,
+e.g., shared with other tools such as phenix), minimega is not started or
+cleared; this Helper only verifies that minimega is reachable, clears
+FIREWHEEL's namespace, and starts the gRPC server if it is not already running.
 DONE
 
 RUN Shell ON compute
 #!/bin/bash
 
-# TODO This is temporary (maybe?)
-sudo systemctl start minimega
+MM_MANAGED="$("$FIREWHEEL_PYTHON" "$FIREWHEEL" config get minimega.managed 2>/dev/null)"
+if [ "${MM_MANAGED,,}" = "false" ]; then
+    # minimega is managed outside of FIREWHEEL (e.g., shared with other tools);
+    # only make sure that it is reachable.
+    MM_INSTALL_DIR="$("$FIREWHEEL_PYTHON" "$FIREWHEEL" config get minimega.install_dir)"
+    MM_BASE_DIR="$("$FIREWHEEL_PYTHON" "$FIREWHEEL" config get minimega.base_dir)"
+    if ! "$MM_INSTALL_DIR/bin/minimega" -base="$MM_BASE_DIR" -e version > /dev/null 2>&1; then
+        echo "$(hostname): minimega.managed is False, but minimega is not reachable at $MM_BASE_DIR/minimega."
+        exit 1
+    fi
+else
+    # TODO This is temporary (maybe?)
+    sudo systemctl start minimega
+fi
 DONE
 
 RUN Python ON compute
@@ -45,7 +62,14 @@ RUN Shell ON control
 MM_INSTALL_DIR="$("$FIREWHEEL_PYTHON" "$FIREWHEEL" config get minimega.install_dir)"
 MM_BASE_DIR="$("$FIREWHEEL_PYTHON" "$FIREWHEEL" config get minimega.base_dir)"
 MINIMEGA_BIN="$MM_INSTALL_DIR/bin/minimega -base=$MM_BASE_DIR"
-$MINIMEGA_BIN -e clear all
+MM_MANAGED="$("$FIREWHEEL_PYTHON" "$FIREWHEEL" config get minimega.managed 2>/dev/null)"
+if [ "${MM_MANAGED,,}" = "false" ]; then
+    # `clear all` resets every namespace (destroying VMs that FIREWHEEL did
+    # not create), so only reset FIREWHEEL's namespace on a shared minimega.
+    $MINIMEGA_BIN -e clear namespace "$("$FIREWHEEL_PYTHON" "$FIREWHEEL" config get minimega.namespace)"
+else
+    $MINIMEGA_BIN -e clear all
+fi
 $MINIMEGA_BIN -e namespace "$("$FIREWHEEL_PYTHON" "$FIREWHEEL" config get minimega.namespace)"
 $MINIMEGA_BIN -e ns add-hosts localhost
 $MINIMEGA_BIN -e ns queueing true
@@ -64,12 +88,23 @@ else
     MINIWEB_ROOT="$MM_INSTALL_DIR/web"
 fi
 
+# A service counts as running if it runs on this host or if minimega reports a
+# running background process for it. Processes started with `background` run
+# where minimega runs, which may be another container (e.g., a shared minimega),
+# where `pgrep` cannot see them.
+function is_running() {
+    /usr/bin/pgrep -f "$1" >/dev/null && return 0
+    $MINIMEGA_BIN -e .annotate false .headers false .columns command \
+        .filter running=true background-status 2>/dev/null | grep -qF "$1"
+}
+
+# A minimega that is managed outside of FIREWHEEL comes with its own miniweb.
 MINIWEB_BIN="$MM_INSTALL_DIR/bin/miniweb -base=$MM_BASE_DIR -root=$MINIWEB_ROOT"
-if ! /usr/bin/pgrep -f "$MINIWEB_BIN" >/dev/null; then
+if [ "${MM_MANAGED,,}" != "false" ] && ! is_running "$MINIWEB_BIN"; then
     $MINIMEGA_BIN -e "background $MINIWEB_BIN"
 fi
 
-if ! /usr/bin/pgrep -f "$FIREWHEEL_PYTHON $FIREWHEEL_GRPC_SERVER" >/dev/null; then
+if ! is_running "$FIREWHEEL_PYTHON $FIREWHEEL_GRPC_SERVER"; then
     $MINIMEGA_BIN -e "background $FIREWHEEL_PYTHON $FIREWHEEL_GRPC_SERVER"
 fi
 

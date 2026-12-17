@@ -50,11 +50,35 @@ fi
 : "${MM_FORCE:=${MM_FORCE:-true}}"
 : "${MM_RECOVER:=${MM_RECOVER:-false}}"
 : "${MM_CGROUP:=${MM_CGROUP:-/sys/fs/cgroup}}"
+: "${MM_ABSSNAPSHOT:=${MM_ABSSNAPSHOT:-false}}"
 : "${MM_APPEND:=${MM_APPEND:-}}"
 
-/opt/minimega/bin/miniweb -root=${MINIWEB_ROOT} -addr=${MINIWEB_HOST}:${MINIWEB_PORT} &
+# Detach miniweb's output: this script may run inside a FIREWHEEL Helper's SSH
+# session, which would otherwise stay open as long as miniweb runs.
+(/opt/minimega/bin/miniweb -root=${MINIWEB_ROOT} -addr=${MINIWEB_HOST}:${MINIWEB_PORT} 1>/tmp/miniweb.log 2>&1 < /dev/null &)
 
 echo "miniweb started on ${MINIWEB_HOST}:${MINIWEB_PORT}"
+
+# With MM_FOREGROUND=true, minimega replaces this script as the container's main
+# process (e.g., a dedicated minimega service that other containers share).
+if [[ "${MM_FOREGROUND:-false}" == "true" ]]; then
+  exec /opt/minimega/bin/minimega \
+    -nostdin \
+    -force=${MM_FORCE} \
+    -recover=${MM_RECOVER} \
+    -base=${MM_BASE} \
+    -filepath=${MM_FILEPATH} \
+    -broadcast=${MM_BROADCAST} \
+    -vlanrange=${MM_VLANRANGE} \
+    -port=${MM_PORT} \
+    -degree=${MM_DEGREE} \
+    -context=${MM_CONTEXT} \
+    -level=${MM_LOGLEVEL} \
+    -logfile=${MM_LOGFILE} \
+    -cgroup=${MM_CGROUP} \
+    -abssnapshot=${MM_ABSSNAPSHOT} \
+    ${MM_APPEND}
+fi
 
 (/opt/minimega/bin/minimega \
   -nostdin \
@@ -70,6 +94,17 @@ echo "miniweb started on ${MINIWEB_HOST}:${MINIWEB_PORT}"
   -level=${MM_LOGLEVEL} \
   -logfile=${MM_LOGFILE} \
   -cgroup=${MM_CGROUP} \
-  ${MM_APPEND} 1>/tmp/mm.log 2>/tmp/mm.err &)
+  -abssnapshot=${MM_ABSSNAPSHOT} \
+  ${MM_APPEND} 1>/tmp/mm.log 2>/tmp/mm.err < /dev/null &)
 
-echo "minimega successfully started."
+# Return only once minimega answers on its socket; callers (e.g., `firewheel
+# start`) send it commands right away.
+for _ in $(seq 1 30); do
+  if /opt/minimega/bin/minimega -base=${MM_BASE} -e version &>/dev/null; then
+    echo "minimega successfully started."
+    exit 0
+  fi
+  sleep 1
+done
+echo "minimega did not respond on ${MM_BASE}/minimega within 30 seconds." | tee -a ${MM_LOGFILE}
+exit 1

@@ -1,0 +1,97 @@
+# Run minimega as its own container and FIREWHEEL as a separate container that
+# uses it. Other minimega-based tools (e.g., phenix) can share the same minimega.
+#
+#   docker compose -f docker/docker-compose.shared-minimega.yml up -d
+#   docker exec -it firewheel bash
+#
+# Notes:
+# * The minimega service uses the FIREWHEEL image (not the plain minimega image)
+#   because FIREWHEEL starts its gRPC server and VM resource handlers with
+#   minimega's `background` command, so they run inside the minimega container
+#   and need FIREWHEEL installed there.
+# * Both services use host networking, so they share the host's hostname, which
+#   FIREWHEEL and minimega use to identify the node.
+# * FIREWHEEL sets `minimega.managed: False`, so it never starts, stops, or
+#   cleans minimega and only clears its own namespace (`minimega.namespace`).
+# * FIREWHEEL_CONFIG must be set for both services so that processes started
+#   by minimega read the same configuration as the FIREWHEEL CLI.
+# * The host must provide KVM and the openvswitch kernel module, and must not
+#   run its own Open vSwitch or minimega service.
+
+x-firewheel: &firewheel
+  image: ${FIREWHEEL_IMAGE:-ghcr.io/sandialabs/firewheel:main}
+  network_mode: host
+  restart: unless-stopped
+
+x-env: &env
+  FIREWHEEL_CONFIG: /etc/firewheel/firewheel.yaml
+  MM_BASE: /tmp/minimega
+  MM_FILEPATH: ${MM_FILEPATH:-/tmp/minimega/files}
+
+services:
+  minimega:
+    <<: *firewheel
+    container_name: minimega
+    # minimega runs QEMU/KVM, Open vSwitch, and disk injections.
+    privileged: true
+    cap_add: [ALL]
+    entrypoint: ["/start-minimega.sh"]
+    environment:
+      <<: *env
+      MM_FOREGROUND: "true"
+    volumes:
+      - /dev:/dev
+      - /lib/modules:/lib/modules:ro
+      - minimega:/tmp/minimega
+      - firewheel-config:/etc/firewheel
+      - firewheel-output:/scratch/firewheel
+      - firewheel-tmp:/tmp/firewheel
+    healthcheck:
+      test: ["CMD", "/opt/minimega/bin/minimega", "-base=/tmp/minimega", "-e", "version"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  firewheel:
+    <<: *firewheel
+    container_name: firewheel
+    environment:
+      <<: *env
+      FIREWHEEL_EXTERNAL_MINIMEGA: "true"
+      FIREWHEEL_KEEP_ALIVE: "true"
+    # No privileges: VMs, networks, and FIREWHEEL's services run in the minimega
+    # container. Only helpers that run QEMU locally (e.g., `firewheel vm builder`)
+    # need `privileged: true` and `/dev:/dev` here.
+    volumes:
+      - minimega:/tmp/minimega
+      - firewheel-config:/etc/firewheel
+      - firewheel-output:/scratch/firewheel
+      - firewheel-tmp:/tmp/firewheel
+    depends_on:
+      minimega:
+        condition: service_healthy
+
+  # Example: phenix sharing the same minimega. phenix's startup app expects
+  # VM images in <base-dir.phenix>/images, so run with MM_FILEPATH=/phenix/images
+  # and add `- /phenix:/phenix` to the minimega and firewheel services.
+  # phenix:
+  #   image: ghcr.io/sandialabs/sceptre-phenix/phenix:main
+  #   container_name: phenix
+  #   command: ["phenix", "ui", "--hostname-suffixes=-minimega,-phenix"]
+  #   network_mode: host
+  #   privileged: true
+  #   pid: host
+  #   volumes:
+  #     - /dev:/dev
+  #     - /etc/phenix:/etc/phenix
+  #     - /phenix:/phenix
+  #     - minimega:/tmp/minimega
+  #   depends_on:
+  #     minimega:
+  #       condition: service_healthy
+
+volumes:
+  minimega:
+  firewheel-config:
+  firewheel-output:
+  firewheel-tmp:

@@ -7,12 +7,30 @@ while [[ "$1" = -* ]]; do
     fi
 done
 
+# There is no systemd in the container, so emulate the minimega service.
+# Match processes by exact name (-x) so that this wrapper, whose command line
+# contains "minimega", is never matched itself.
+stop_minimega() {
+    pkill -x minimega
+    for _ in $(seq 1 30); do
+        pgrep -x minimega > /dev/null || break
+        sleep 1
+    done
+    pkill -9 -x minimega
+    pkill -x miniweb
+    return 0
+}
+
 # Check for the specific command first
 if [[ "$1" = "systemctl" ]]; then
     if [[ "$2" = "start" && "$3" = "minimega" ]]; then
         /start-minimega.sh
         exit $?
+    elif [[ "$2" = "stop" && "$3" = "minimega" ]]; then
+        stop_minimega
+        exit $?
     elif [[ "$2" = "restart" && "$3" = "minimega" ]]; then
+        stop_minimega
         /start-minimega.sh
         exit $?
     else

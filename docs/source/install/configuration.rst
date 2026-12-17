@@ -172,6 +172,8 @@ These settings are used for interaction between FIREWHEEL and `minimega <https:/
     +------------------------+----------+-----------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
     |``install_dir``         |string    |``""``                 |The installation  directory for minimega. This is set with ``install.sh`` and is typically ``/opt/minimega``.                                                                                |
     +------------------------+----------+-----------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+    |``managed``             |boolean   |``true``               |Whether FIREWHEEL manages minimega. Set to ``false`` when minimega is shared (e.g., with phenix); see :ref:`config-shared-minimega`.                                                         |
+    +------------------------+----------+-----------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
     |``namespace``           |string    |``firewheel``          |The name of the minimega `namespace <https://sandia-minimega.github.io/#header_5.41>`_.                                                                                                      |
     +------------------------+----------+-----------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
     |``use_gre``             |boolean   |``false``              |minimega defaults to using VLANs to segment traffic between :ref:`cluster-nodes`, to use GRE tunnels instead of VLAns, set this to ``true``.                                                 |
@@ -289,6 +291,35 @@ To get the value of ``{'cluster':{'compute':[]}}``, you can use the command::
     firewheel config get cluster.compute
 
 Please see :ref:`command_config_get` and :ref:`command_config_set` for more details.
+
+.. _config-file-location:
+
+***************************
+Configuration File Location
+***************************
+
+By default, the configuration is stored in ``src/firewheel/firewheel.yaml`` within the FIREWHEEL installation.
+To use a different file, set the ``FIREWHEEL_CONFIG`` environment variable to its path.
+If the file does not exist, it is created from the default configuration.
+FIREWHEEL passes ``FIREWHEEL_CONFIG`` to the Helpers that it runs on :ref:`cluster-nodes`.
+Processes that minimega starts with its ``background`` command (e.g., the gRPC server and the VM Resource Handlers) inherit minimega's environment, so ``FIREWHEEL_CONFIG`` must also be set for minimega.
+
+.. _config-shared-minimega:
+
+*********************************
+Sharing minimega With Other Tools
+*********************************
+
+By default (``minimega.managed: true``), FIREWHEEL owns minimega: :ref:`helper_start` starts it and runs ``clear all``, and :ref:`firewheel stop hard <helper_stop_hard>` kills minimega and cleans its base directory.
+Both destroy virtual machines in *every* minimega namespace.
+When minimega is shared with other tools (e.g., `phenix <https://github.com/sandialabs/sceptre-phenix>`_) or managed outside of FIREWHEEL (e.g., a dedicated minimega container), set::
+
+    firewheel config set -s minimega.managed False
+
+FIREWHEEL then only verifies that minimega is reachable, clears only its own namespace (``minimega.namespace``), never stops, restarts, or cleans minimega or restarts Open vSwitch, does not start miniweb, and does not modify the minimega configuration file.
+Each tool must use its own minimega namespace.
+FIREWHEEL sets minimega's active namespace, which is global to the minimega instance, so other tools should always name their namespace in their commands (e.g., ``minimega -namespace <name> -e ...``).
+See ``docker/docker-compose.shared-minimega.yml`` for a container-based example.
 
 **************************
 Changing minimega Settings
