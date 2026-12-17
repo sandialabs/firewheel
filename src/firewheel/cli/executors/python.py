@@ -1,6 +1,9 @@
+import os
 import sys
+import shlex
 from decimal import Decimal
 
+from firewheel.config import CONFIG_PATH_ENV_VAR
 from firewheel.cli.host_accessor import HostAccessor
 from firewheel.cli.executors.abstract_executor import AbstractExecutor
 
@@ -50,7 +53,13 @@ class Python(AbstractExecutor):
         try:
             hosts = HostAccessor(self.host_list_path)
             # Get the correct path for python
-            cache_file = f"{sys.executable} {cache_file}"
+            command = [sys.executable, cache_file]
+            # Pass along a non-default FIREWHEEL configuration file location
+            if CONFIG_PATH_ENV_VAR in os.environ:
+                command.insert(
+                    0, f"{CONFIG_PATH_ENV_VAR}={os.environ[CONFIG_PATH_ENV_VAR]}"
+                )
+            cache_file = shlex.join(command)
             return hosts.run_command(cache_file, session, arguments)
         except IOError as exp:
             print(f"Error: Local I/O error: {exp}")

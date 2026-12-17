@@ -20,6 +20,7 @@ Examples:
     firewheel.log
 """
 
+import os
 import shlex
 import shutil
 from typing import Final, TypedDict, cast
@@ -32,6 +33,7 @@ from rich.console import Console
 from firewheel.lib.utilities import strtobool
 
 CONFIG_MODULE_PATH = Path(__file__).parent
+CONFIG_PATH_ENV_VAR = "FIREWHEEL_CONFIG"
 
 
 class AnsibleConfig(TypedDict):
@@ -166,8 +168,10 @@ class Config:
 
         Args:
             config_path (str): A specific path to locate the configuration file.
-                If this is not provided, it is assumed that the default file
-                location (``./firewheel.yaml``) is used.
+                If this is not provided, the path in the ``FIREWHEEL_CONFIG``
+                environment variable is used if it is set. Otherwise, it is
+                assumed that the default file location (``./firewheel.yaml``)
+                is used.
             writable (bool): Enable users to overwrite the configuration file
                 if this is ``True``. Defaults to ``False``.
 
@@ -182,6 +186,8 @@ class Config:
                 with caution to ensure that in-memory copies of the config are up-to-date.
         """
         # Handle arguments
+        if not config_path:
+            config_path = os.environ.get(CONFIG_PATH_ENV_VAR, "")
         self.config_path = (
             Path(config_path) if config_path else self._default_config_path
         )
