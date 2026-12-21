@@ -7,7 +7,9 @@ import argparse
 import cProfile
 import tempfile
 import traceback
+import contextlib
 from datetime import datetime, timezone
+from collections.abc import Iterator
 
 from rich.align import Align
 from rich.console import Console
@@ -16,8 +18,11 @@ import firewheel.vm_resource_manager.api as vrm_api
 from firewheel.cli.utils import RichDefaultTable, cli_output_theme
 from firewheel.lib.minimega.api import minimegaAPI
 from firewheel.cli.firewheel_cli import FirewheelCLI
-from firewheel.control.model_component import ModelComponent
 from firewheel.control.dependency_graph import UnsatisfiableDependenciesError
+from firewheel.control.model_component_spec import (
+    ModelComponentSpecError,
+    build_model_components,
+)
 from firewheel.control.model_component_manager import ModelComponentManager
 
 
@@ -44,6 +49,71 @@ class ExperimentHelperError(Exception):
         self.phase = phase
 
 
+@contextlib.contextmanager
+def _redirect_fd(fd, target) -> Iterator[None]:
+    """Point an OS file descriptor at ``target`` and restore it afterwards.
+
+    Args:
+        fd (int): File descriptor to redirect (e.g. ``1`` for stdout).
+        target (io.IOBase): File object whose descriptor ``fd`` should point to.
+
+    Yields:
+        None: Control while ``fd`` is redirected.
+    """
+    saved_fd = os.dup(fd)
+    try:
+        os.dup2(target.fileno(), fd)
+        yield
+    finally:
+        os.dup2(saved_fd, fd)
+        os.close(saved_fd)
+
+
+def _open_text_stream(fd):
+    """Open a line-buffered UTF-8 text stream on a duplicate of ``fd``.
+
+    Args:
+        fd (int): File descriptor to duplicate.
+
+    Returns:
+        io.TextIOWrapper: A text stream that owns the duplicated descriptor.
+    """
+    dup_fd = os.dup(fd)
+    try:
+        return os.fdopen(dup_fd, "w", encoding="utf-8", buffering=1)
+    except BaseException:
+        os.close(dup_fd)
+        raise
+
+
+def _close_quietly(stream):
+    """Flush and close ``stream``, ignoring errors from already-broken streams.
+
+    Args:
+        stream (io.IOBase): The stream to close.
+    """
+    with contextlib.suppress(OSError, ValueError):
+        stream.close()
+
+
+def _read_capture(tmp_file):
+    """Read everything written to a capture file.
+
+    Args:
+        tmp_file (io.BufferedRandom): The binary temporary capture file.
+
+    Returns:
+        str: The captured text (undecodable bytes are replaced), or an empty
+        string if the file cannot be read.
+    """
+    try:
+        tmp_file.flush()
+        tmp_file.seek(0)
+        return tmp_file.read().decode("utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
 class OutputCapture:
     """Capture both Python-level and file-descriptor-level stdout/stderr.
 
@@ -55,25 +125,15 @@ class OutputCapture:
     subprocess writes inherited from this process can be captured safely.
 
     After the context exits, the original stdout/stderr streams and file
-    descriptors are restored, even if an exception occurs.
+    descriptors are restored, even if an exception occurs. If setup fails
+    part-way through ``__enter__``, everything acquired so far is released.
     """
 
     def __init__(self):
         """Initialize the output capture state."""
         self.stdout = ""
         self.stderr = ""
-
-        self._stdout_tmp = None
-        self._stderr_tmp = None
-
-        self._old_stdout = None
-        self._old_stderr = None
-
-        self._old_stdout_fd = None
-        self._old_stderr_fd = None
-
-        self._capture_stdout = None
-        self._capture_stderr = None
+        self._stack = None
 
     def __enter__(self):
         """Enter the capture context.
@@ -81,25 +141,39 @@ class OutputCapture:
         Returns:
             OutputCapture: This output capture instance.
         """
-        self._old_stdout = sys.stdout
-        self._old_stderr = sys.stderr
+        # Resources are unwound in reverse order of registration, so on exit:
+        # sys.stdout/stderr are restored, the capture streams are flushed and
+        # closed, fds 1/2 are restored, the captured text is read, and finally
+        # the temporary files are closed.
+        with contextlib.ExitStack() as stack:
+            stdout_tmp = stack.enter_context(tempfile.TemporaryFile(mode="w+b"))
+            stderr_tmp = stack.enter_context(tempfile.TemporaryFile(mode="w+b"))
+            stack.callback(self._collect, stdout_tmp, stderr_tmp)
 
-        self._old_stdout_fd = os.dup(1)
-        self._old_stderr_fd = os.dup(2)
+            stack.enter_context(_redirect_fd(1, stdout_tmp))
+            stack.enter_context(_redirect_fd(2, stderr_tmp))
 
-        self._stdout_tmp = tempfile.TemporaryFile(mode="w+b")
-        self._stderr_tmp = tempfile.TemporaryFile(mode="w+b")
+            capture_stdout = _open_text_stream(1)
+            stack.callback(_close_quietly, capture_stdout)
+            capture_stderr = _open_text_stream(2)
+            stack.callback(_close_quietly, capture_stderr)
 
-        os.dup2(self._stdout_tmp.fileno(), 1)
-        os.dup2(self._stderr_tmp.fileno(), 2)
+            stack.enter_context(contextlib.redirect_stdout(capture_stdout))
+            stack.enter_context(contextlib.redirect_stderr(capture_stderr))
 
-        self._capture_stdout = os.fdopen(os.dup(1), "w", encoding="utf-8", buffering=1)
-        self._capture_stderr = os.fdopen(os.dup(2), "w", encoding="utf-8", buffering=1)
-
-        sys.stdout = self._capture_stdout
-        sys.stderr = self._capture_stderr
-
+            # Setup succeeded; keep everything open until ``__exit__``.
+            self._stack = stack.pop_all()
         return self
+
+    def _collect(self, stdout_tmp, stderr_tmp):
+        """Store the captured output on this instance.
+
+        Args:
+            stdout_tmp (io.BufferedRandom): Temporary file backing stdout.
+            stderr_tmp (io.BufferedRandom): Temporary file backing stderr.
+        """
+        self.stdout = _read_capture(stdout_tmp)
+        self.stderr = _read_capture(stderr_tmp)
 
     def __exit__(self, exc_type, exc, exc_tb):
         """Exit the capture context and restore stdout/stderr.
@@ -112,85 +186,9 @@ class OutputCapture:
         Returns:
             bool: Always returns ``False`` so exceptions propagate normally.
         """
-        try:
-            try:
-                if sys.stdout is not None:
-                    sys.stdout.flush()
-            except (OSError, ValueError):
-                pass
-
-            try:
-                if sys.stderr is not None:
-                    sys.stderr.flush()
-            except (OSError, ValueError):
-                pass
-
-            try:
-                if self._stdout_tmp is not None:
-                    self._stdout_tmp.flush()
-            except OSError:
-                pass
-
-            try:
-                if self._stderr_tmp is not None:
-                    self._stderr_tmp.flush()
-            except OSError:
-                pass
-
-            try:
-                if self._stdout_tmp is not None:
-                    self._stdout_tmp.seek(0)
-                    self.stdout = self._stdout_tmp.read().decode(
-                        "utf-8", errors="replace"
-                    )
-            except OSError:
-                self.stdout = ""
-
-            try:
-                if self._stderr_tmp is not None:
-                    self._stderr_tmp.seek(0)
-                    self.stderr = self._stderr_tmp.read().decode(
-                        "utf-8", errors="replace"
-                    )
-            except OSError:
-                self.stderr = ""
-
-        finally:
-            try:
-                if self._capture_stdout is not None:
-                    self._capture_stdout.close()
-            except OSError:
-                pass
-
-            try:
-                if self._capture_stderr is not None:
-                    self._capture_stderr.close()
-            except OSError:
-                pass
-
-            if self._old_stdout_fd is not None:
-                os.dup2(self._old_stdout_fd, 1)
-                os.close(self._old_stdout_fd)
-
-            if self._old_stderr_fd is not None:
-                os.dup2(self._old_stderr_fd, 2)
-                os.close(self._old_stderr_fd)
-
-            sys.stdout = self._old_stdout
-            sys.stderr = self._old_stderr
-
-            try:
-                if self._stdout_tmp is not None:
-                    self._stdout_tmp.close()
-            except OSError:
-                pass
-
-            try:
-                if self._stderr_tmp is not None:
-                    self._stderr_tmp.close()
-            except OSError:
-                pass
-
+        stack, self._stack = self._stack, None
+        if stack is not None:
+            stack.close()
         return False
 
 
@@ -229,31 +227,14 @@ def get_mc_list(cli_args, install_mcs=None):
     Raises:
         ExperimentHelperError: If a model component argument is malformed.
     """
-    initial_mc_list = []
-    for init_mc in cli_args:
-        sp = init_mc.split(":")
-        init_mc_name = sp[0]
-
-        args = {"plugin": {}}
-        anon_args = []
-        for arg in sp[1:]:
-            arg_sp = arg.split("=")
-            if len(arg_sp) == 2:
-                args["plugin"][arg_sp[0]] = arg_sp[1]
-            elif len(arg_sp) == 1:
-                anon_args.append(arg_sp[0])
-            else:
-                raise ExperimentHelperError(
-                    f"Malformed argument for ModelComponent {init_mc_name}.",
-                    "malformed_model_component_argument",
-                    "model_component_resolution",
-                )
-        if len(anon_args) > 0:
-            args["plugin"][""] = anon_args
-
-        mc = ModelComponent(name=init_mc_name, arguments=args, install=install_mcs)
-        initial_mc_list.append(mc)
-    return initial_mc_list
+    try:
+        return build_model_components(cli_args, install_mcs=install_mcs)
+    except ModelComponentSpecError as exp:
+        raise ExperimentHelperError(
+            str(exp),
+            "malformed_model_component_argument",
+            "model_component_resolution",
+        ) from exp
 
 
 def create_cli_parser():
@@ -522,7 +503,9 @@ def run_experiment(mcm, console, dry_run=False, is_profile=False):
             profile = cProfile.Profile()
             profile.enable()
 
-        exp_result = mcm.build_experiment_graph(dry_run=dry_run)
+        exp_result, _experiment_graph = mcm.build_experiment_graph_result(
+            dry_run=dry_run
+        )
 
         if is_profile:
             profile.disable()

@@ -108,7 +108,7 @@ experiment
 
 Create a FIREWHEEL experiment using a set of model components.
 
-**Usage:**  ``firewheel experiment [-h] [--profile] [--dry-run] [-f] <model_component>[:<name1>=<value1>[:<name2>=<value2>]...] [<model_component2>[:<name1>=<value1>[:<name2>=<value2>]...]]``
+**Usage:**  ``firewheel experiment [-h] [--format {table,json}] [--profile] [--dry-run] [-f] [-r] [-ni] <model_component>[:<name1>=<value1>[:<name2>=<value2>]...] [<model_component2>[:<name1>=<value1>[:<name2>=<value2>]...]]``
 
 All of the experiment Helper's command line arguments, along with any named
 MC parameter value settings, must be included on a single line.
@@ -119,6 +119,15 @@ arguments are separated from both the model component and additional arguments
 by a colon (:). (i.e. ``<mc>:<name1>=<value1>:<name2>=<value2>`` or a combination
 of positional and named arguments ``<mc>:<value1>:<value2>:<named1>=<value3>``).
 **No spaces are allowed.**
+
+Because the colon separates arguments, argument values cannot contain a colon
+(e.g. an IPv6 address). To avoid silently passing the wrong arguments to a
+plugin, the following are rejected with an error:
+
+* an empty argument, such as ``<mc>:`` or ``<mc>::<value>``,
+* a named argument with no name, such as ``<mc>:=<value>``,
+* the same name given more than once, such as ``<mc>:<name>=1:<name>=2``, and
+* more than one ``=`` in an argument, such as ``<mc>:<name>=a=b``.
 
 The ordering of model components on the command line provides an explicit
 "depends" relationship among them. For example, ``firewheel experiment mc1 mc2``
@@ -131,6 +140,15 @@ Component) or realizing the topology into an emulation. The current method to
 launch an experiment is to use the ``minimega.launch`` model component which uses
 `minimega <https://www.sandia.gov/minimega>`_ to instantiate the emulation. **NOTE: This is not required**.
 FIREWHEEL is extensible and enables users to create other experiment instantiation methods.
+
+This Helper supports both human-readable table output and machine-readable
+JSON output.
+
+.. note::
+
+    When using ``--format json``, this Helper requires non-interactive execution.
+    Re-run with :option:`--no-install` to prevent interactive Model Component
+    INSTALL prompting.
 
 Arguments
 +++++++++
@@ -157,13 +175,19 @@ Positional Arguments
         $ # Muliple MC named arguments
         $ firewheel experiment tests.router_tree:3 tests.large_resource:size=1024:location_dir=/tmp:preload=True minimega.launch
 
-
 Named Arguments
 ^^^^^^^^^^^^^^^
 
 .. option:: -h, --help
 
     Print this experiment Helper description then exit. (optional)
+
+.. option:: --format {table,json}
+
+    :default: ``table``
+
+    Select the output format. ``table`` prints a human-readable execution summary.
+    ``json`` returns a structured JSON response.
 
 .. option:: -f, --force
 
@@ -185,7 +209,6 @@ Named Arguments
 
     Continue regardless of if Model Components within the experiment have been "installed" (i.e., the ``INSTALL`` file executed). Defaults to None. (optional)
 
-
 Examples
 ++++++++
 ``firewheel experiment acme.run minimega.launch``
@@ -195,6 +218,8 @@ Examples
 ``firewheel experiment tests.vm_gen:size=3 minimega.launch``
 
 ``firewheel experiment -r tests.vm_gen:size=3 tests.connect_all tests.ping_all minimega.launch``
+
+``firewheel experiment --format json --no-install tests.router_tree:3 minimega.launch``
 
 
 .. _helper_load:
@@ -484,12 +509,16 @@ mc list
 
 
 List information about the currently installed model components.
-Model components can be grouped by repository (default), or any of the ``provides``, ``depends``, ``precedes``, ``model_component_depends``, ``model_component_precedes``.
-fields in the model component's manifest.
-Filters can be used to reduce the MCs that are shown. Filters are independent and
-are greedily matching. If multiple filters are used then anything that matches **all**
-filters will be displayed. Filters will attempt substring matching so ensure that
-you provide enough of a substring to the filter to narrow down the displayed results.
+Model components can be grouped by repository (default), or any of the
+``provides``, ``depends``, ``precedes``, ``model_component_depends``, or
+``model_component_precedes`` fields in the model component's manifest.
+
+Filters can be used to reduce the Model Components that are shown. Filters are
+independent and are greedily matching. If multiple filters are used then anything
+that matches **all** filters will be displayed. Filters attempt substring matching,
+so ensure that you provide enough of a substring to narrow down the displayed results.
+
+This Helper supports both human-readable text output and machine-readable JSON output.
 
 Arguments
 +++++++++
@@ -503,24 +532,33 @@ Named Arguments
 
     Show a help message and exit.
 
+.. option:: --format {text,json}
+
+    :default: ``text``
+
+    Select the output format. ``text`` prints a grouped human-readable listing.
+    ``json`` returns a structured JSON response.
+
 .. option:: --paths, -p
 
-    Print additional paths information.
+    Print additional path information.
 
 .. option:: -g <group>, --group <group>
 
     :default: ``repository``
 
-    Group model components by one of: ``repository``, ``provides``, ``depends``, ``model_component_depends``.
-
-.. option:: -m
-
-    Print without color, i.e. monochromatic.
+    Group model components by one of:
+    ``repository``, ``provides``, ``depends``, ``precedes``,
+    ``model_component_depends``, or ``model_component_precedes``.
 
 .. option:: -k <FIELDS [FIELDS ...]>
 
-    Space separated list of additional MANIFEST fields to display for each found MC, in the form field[=filter] where filter is an optional substring of the results being filtered on.
-    Example fields are in the following table, but any manifest fields should be valid.
+    Space separated list of additional MANIFEST fields to display for each found MC,
+    in the form field[=filter] where filter is an optional substring of the results
+    being filtered on.
+
+    Example fields are shown in the following table, but any manifest fields
+    should be valid.
 
     .. tabularcolumns:: |\Y{.32}|\Y{.68}|
 
@@ -534,23 +572,22 @@ Named Arguments
     ``attributes``                 The dictionary of both provides and depends. Filters provided return true if found in either provides or depends.
     ``model_component_depends``    The model components depended on by the MC.
     ``model_component_precedes``   The model components preceded by the MC.
-    ``model_component_objects``    The model_component_objects provided by the MC.
-    ``vm_resources``               The VM Resources proved by the MC. This will not auto-expand any wildcards (e.g. ``vm_resources/**``).
+    ``vm_resources``               The VM Resources provided by the MC. This will not auto-expand any wildcards (e.g. ``vm_resources/**``).
     ============================   ==================================================================================================================================
-
 
 Examples
 ++++++++
+``firewheel mc list``
 
 ``firewheel mc list -p``
 
-``firewheel mc list -p -m -k provides=topology``
+``firewheel mc list -k provides=topology``
 
 ``firewheel mc list -p -g provides -k name=ubuntu``
 
 ``firewheel mc list -k vm_resources``
 
-
+``firewheel mc list --format json -g repository -k provides=topology``
 
 
 .. _helper_mm_clean_bridge:
@@ -739,33 +776,12 @@ mm show_caches
 
 .. program:: mm show_caches
 
-
-List the image and vm_resource cache directories which are found in the
+List the image and vm_resource cache directories found in the
 :class:`FileStore <firewheel.lib.minimega.file_store.FileStore>`. This enables
-users to identify if a file was correctly cached.
+users to identify whether a file was correctly cached.
 
-Examples
-++++++++
-
-``firewheel mm show_caches``
-
-
-.. _helper_pull_file:
-
-pull file
----------
-
-.. program:: pull file
-
-
-Pull a file or directory from a VM using the VM resource handler. This does not require that
-the VM is running a SSH server. Also, unlike :ref:`helper_scp`, there is no need
-to use the :ref:`control_network_mc` model component since the VM resource handler has access to
-the VM through a serial port.
-
-All files get placed at the location specified on the command line.
-
-**Usage:**  ``firewheel pull file [-h] <filename> <vm hostname> <destination>``
+This Helper supports both human-readable table output and machine-readable
+JSON output.
 
 Arguments
 +++++++++
@@ -777,26 +793,84 @@ Named Arguments
 
     Show help message and exit.
 
+.. option:: --format {text,json}
+
+    :default: ``text``
+
+    Select the output format. ``text`` displays human-readable cache tables with
+    file sizes rendered in a human-friendly format. ``json`` returns a structured
+    JSON response with raw byte counts.
+
+Examples
+++++++++
+
+``firewheel mm show_caches``
+
+``firewheel mm show_caches --format json``
+
+
+.. _helper_pull_file:
+
+pull file
+---------
+
+.. program:: pull file
+
+Pull a file or directory from a VM using the VM resource handler. This does not require that
+the VM is running an SSH server. Also, unlike :ref:`helper_scp`, there is no need
+to use the :ref:`control_network_mc` model component since the VM resource handler has access to
+the VM through a serial port.
+
+All files get placed at the location specified on the command line.
+
+.. note::
+
+    When pulling from a Windows VM, if the requested path does not include an
+    explicit drive letter, FIREWHEEL assumes the path is on the ``C:`` drive.
+
+This Helper supports both human-readable text output and machine-readable
+JSON output.
+
+**Usage:**  ``firewheel pull file [-h] [--format {text,json}] [--attempts ATTEMPTS] <filename> <vm hostname> <destination>``
+
+Arguments
++++++++++
+
+Named Arguments
+^^^^^^^^^^^^^^^
+
+.. option:: -h, --help
+
+    Show help message and exit.
+
+.. option:: --format {text,json}
+
+    :default: ``text``
+
+    Select the output format. ``text`` prints a human-readable summary and shows
+    progress while waiting for the transferred file to become available.
+    ``json`` returns a structured JSON response.
+
 .. option:: --attempts
 
     :default: 24
 
-    Number of 5 second attempts to try before giving up
+    Number of 5 second attempts to try before giving up.
 
 Positional Arguments
 ^^^^^^^^^^^^^^^^^^^^
 
 .. option:: <filename>
 
-    The name of the file or directory on the VM to extract
+    The name of the file or directory on the VM to extract.
 
 .. option:: <vm hostname>
 
-    The hostname of the VM within the experiment from which to pull the files
+    The hostname of the VM within the experiment from which to pull the files.
 
 .. option:: <destination>
 
-    Local destination path for the files that were extracted from the VM
+    Local destination path for the files that were extracted from the VM.
 
 Example
 +++++++
@@ -804,6 +878,8 @@ Example
 ``firewheel pull file /tmp/test.txt host.root.net /tmp/myfile.txt``
 
 ``firewheel pull file /tmp/test host.root.net /tmp/mydir``
+
+``firewheel pull file --format json /tmp/test.txt host.root.net /tmp/myfile.txt``
 
 
 .. _helper_push_file:
@@ -813,9 +889,8 @@ push file
 
 .. program:: push file
 
-
 Push a file to a VM using the VM resource handler. This does not require that
-the VM is running a SSH server. Also, unlike :ref:`helper_scp`, there is no need
+the VM is running an SSH server. Also, unlike :ref:`helper_scp`, there is no need
 to use the :ref:`control_network_mc` model component since the VM resource handler has access to
 the VM through a serial port.
 
@@ -829,8 +904,10 @@ All files get placed at the location specified on the command line.
 
     Any shell expansions (e.g. ``~``) used in the ``destination`` path are resolved **BEFORE** the file is pushed to the VM.
 
+This Helper supports both human-readable text output and machine-readable
+JSON output.
 
-**Usage:**  ``firewheel push file [-h] <filename> <vm hostname> <destination>``
+**Usage:**  ``firewheel push file [-h] [--format {text,json}] <filename> <vm hostname> <destination>``
 
 Arguments
 +++++++++
@@ -840,14 +917,21 @@ Named Arguments
 
 .. option:: -h, --help
 
-    Show this help message and exit
+    Show this help message and exit.
+
+.. option:: --format {text,json}
+
+    :default: ``text``
+
+    Select the output format. ``text`` prints a human-readable scheduling summary.
+    ``json`` returns a structured JSON response.
 
 Positional Arguments
 ^^^^^^^^^^^^^^^^^^^^
 
 .. option:: <filename>
 
-    The name of the file to push to the VM
+    The name of the file to push to the VM.
 
 .. option:: <vm hostname>
 
@@ -862,7 +946,9 @@ Example
 
 ``firewheel push file /tmp/test.txt host.root.net /tmp/myfile.txt``
 
-``firewheel push file /tmp/test.txt whost.root.net '/Users/User/Downloads/myfile.txt'``
+``firewheel push file /tmp/test.txt host.windows.net '/Users/User/Downloads/myfile.txt'``
+
+``firewheel push file --format json /tmp/test.txt host.root.net /tmp/myfile.txt``
 
 
 .. _helper_repository_install:
@@ -913,6 +999,12 @@ Arguments
 .. option::  -i, --insecure
 
     Automatically run all Model Component INSTALL scripts. Must be run with the :option:`repository install -s` option to take effect.
+    In this mode the INSTALL output is not shown on the terminal; it is saved to a log file for each Model Component, and the end of the log for any failed Model Component is shown in the final summary.
+
+.. option::  -f, --fail-fast
+
+    Stop at the first Model Component INSTALL that fails, rather than continuing with the remaining Model Components.
+    Must be run with the :option:`repository install -s` option to take effect.
 
 .. option:: -h, --help
 
@@ -926,6 +1018,11 @@ Examples
 
 ``firewheel repository install --script <directory>``
 
+``firewheel repository install --script --insecure --fail-fast``
+
+When INSTALL scripts are run, a summary is printed at the end listing every Model Component that has an INSTALL, its outcome, and the path of the log containing its output.
+The command exits with a non-zero code if any INSTALL failed.
+
 
 .. _helper_repository_list:
 
@@ -934,12 +1031,34 @@ repository list
 
 .. program:: repository list
 
-Show all installed repositories.
+Show all installed Model Component repositories.
+
+This Helper supports both human-readable text output and machine-readable
+JSON output.
+
+Arguments
++++++++++
+
+Named Arguments
+^^^^^^^^^^^^^^^
+
+.. option:: -h, --help
+
+    Show help message and exit.
+
+.. option:: --format {text,json}
+
+    :default: ``text``
+
+    Select the output format. ``text`` prints repository paths in a simple list.
+    ``json`` returns a structured JSON response.
 
 Example
 +++++++
 
 ``firewheel repository list``
+
+``firewheel repository list --format json``
 
 
 .. _helper_repository_uninstall:
@@ -1245,13 +1364,35 @@ status
 
 .. program:: status
 
-This informs a user if the testbed is available for use or occupied by
-an existing experiment.
+Report whether the FIREWHEEL testbed is ready for use or appears to be occupied
+by an existing experiment or existing minimega VMs.
+
+This Helper supports both human-readable text output and machine-readable
+JSON output.
+
+Arguments
++++++++++
+
+Named Arguments
+^^^^^^^^^^^^^^^
+
+.. option:: -h, --help
+
+    Show help message and exit.
+
+.. option:: --format {text,json}
+
+    :default: ``text``
+
+    Select the output format. ``text`` prints a human-readable status message.
+    ``json`` returns a structured JSON response.
 
 Example
 +++++++
 
 ``firewheel status``
+
+``firewheel status --format json``
 
 
 .. _helper_stop_hard:
@@ -1408,6 +1549,9 @@ use the command ``date --utc``.
 If the experiment has started, the number of seconds since the experiment
 started is also printed.
 
+This Helper supports both human-readable text output and machine-readable
+JSON output.
+
 Arguments
 +++++++++
 All arguments are optional.
@@ -1419,16 +1563,23 @@ Named Arguments
 
     Show help message and exit.
 
+.. option:: --format {text,json}
+
+    :default: ``text``
+
+    Select the output format. ``text`` prints a human-readable summary.
+    ``json`` returns a structured JSON response.
+
 .. option:: --json
 
-    Dump output as JSON-formatted dictionary in the form of ``{start_time: <datetime>, seconds_since_start: <int>}``
+    Backward-compatible alias for ``--format json``.
 
 Example
 +++++++
 
 ``firewheel time``
 
-``firewheel time --json``
+``firewheel time --format json``
 
 
 .. _helper_tmux_cluster:
@@ -1619,6 +1770,9 @@ of all filters. If multiple filters are used then anything that matches **all**
 of filters will be displayed. Filters will attempt substring matching so ensure that
 you provide enough of a substring to the filter to narrow down the displayed results.
 
+This Helper supports human-readable table output, CSV output, and machine-readable
+JSON output.
+
 Arguments
 +++++++++
 
@@ -1631,9 +1785,16 @@ Named Arguments
 
     Show help message and exit.
 
+.. option:: --format {table,json,csv}
+
+    :default: ``table``
+
+    Select the output format. ``table`` prints a human-readable table.
+    ``csv`` prints CSV-formatted output. ``json`` returns a structured JSON response.
+
 .. option:: --csv
 
-    Output in CSV format.
+    Backward-compatible alias for ``--format csv``.
 
 Positional Arguments
 ^^^^^^^^^^^^^^^^^^^^
@@ -1651,8 +1812,8 @@ Positional Arguments
     ``name``       The name of the VM
     ``state``      State of VM QEMU process and vm_resource run status
     ``image``      Full name of the base image of the VM
-    ``hostname``   The hostname as it was assigned in the experiment
-    ``vnc``        The shortened port number used to connect to the VM through VNC. Note, the real port number is 5900 + that shown
+    ``hostname``   The hostname of the FIREWHEEL host currently running the VM
+    ``vnc``        The VNC port used to connect to the VM
     ``time``       If VM is configuring, this displays the time of the vm_resource currently running within a VM. If VM has not started configuring, this displays N/A. If VM is configured, this displays 0, unless an experiment start time has been determined, in which case all VMs return :)
     ``ip``         The VMs :ref:`control_network_mc` IP address, if the experiment included the :ref:`control_network_mc` MC
     =============  ==================================================================================================================================
@@ -1670,6 +1831,8 @@ Example
 
 ``firewheel vm list image=vyos state``
 
+``firewheel vm list --format json image=vyos state``
+
 
 .. _helper_vm_log:
 
@@ -1683,8 +1846,17 @@ Retrieve a log for the given VM. This enables users to easily access log files f
 without intimate knowledge of where the VM resource logs are stored. Additionally, it enables
 easy parsing and data analysis of logs.
 
-All log output is directly piped to standard out and can be further examined using common
-command line tools such as ``less``, ``tail``, or ``grep``, just to name a few.
+By default, this Helper retrieves the standard VM resource log and writes it directly to
+standard output. This makes it easy to further examine the log using common command line
+tools such as ``less``, ``tail``, or ``grep``.
+
+This Helper can retrieve either the standard VM resource log or the JSON log artifact,
+and can return either raw text output or a structured JSON response.
+
+.. note::
+
+    The JSON log artifact is not necessarily a complete representation of the standard
+    VM resource log. It is a separate log stream intended for structured log messages.
 
 Arguments
 +++++++++
@@ -1696,9 +1868,23 @@ Named Arguments
 
     Show help message and exit.
 
+.. option:: --format {text,json}
+
+    :default: ``text``
+
+    Select the output format for this Helper. ``text`` writes the selected log artifact
+    directly to standard output. ``json`` returns a structured JSON response.
+
+.. option:: --log-type {text,json}
+
+    :default: ``text``
+
+    Select which VM log artifact to retrieve. ``text`` retrieves the standard VM resource
+    log. ``json`` retrieves the JSON log artifact.
+
 .. option:: -j, --json
 
-    Retrieve the JSON log rather than the standard log.
+    Backward-compatible alias for ``--log-type json``.
 
 Positional Arguments
 ^^^^^^^^^^^^^^^^^^^^
@@ -1707,13 +1893,16 @@ Positional Arguments
 
     The name of the VM for which the log should be retrieved.
 
-
 Example
 +++++++
 
 ``firewheel vm log host.root.net``
 
-``firewheel vm log --json host.root.net``
+``firewheel vm log --log-type json host.root.net``
+
+``firewheel vm log --format json host.root.net``
+
+``firewheel vm log --format json --log-type json host.root.net``
 
 ``firewheel vm log host.root.net | less``
 
@@ -1725,19 +1914,41 @@ vm mix
 
 .. program:: vm mix
 
+Generates a view of the VM image mix for the current experiment. The output
+includes the VM image, the VM power state, the VM resource state, and the
+count of VMs in each grouped combination.
 
-Generates a table showing the VM Images for a running experiment. The table also
-includes the power state of the VMs and the vm_resource state. Images that are the same
-and have the same power/vm_resource state are grouped. The count of the various VMs are
-provided. Additionally, the total number of scheduled VMs is shown at the bottom
-of the table.
+VMs with the same image, power state, and VM resource state are grouped
+together. The total number of scheduled VMs is also reported.
+
+This Helper supports both human-readable table output and machine-readable
+JSON output.
+
+Arguments
++++++++++
+
+Named Arguments
+^^^^^^^^^^^^^^^
+
+.. option:: -h, --help
+
+    Show help message and exit.
+
+.. option:: --format {table,json}
+
+    :default: ``table``
+
+    Select the output format. ``table`` displays a live-updating human-readable
+    table. ``json`` returns a one-time structured JSON snapshot.
 
 Example
 +++++++
 
 ``firewheel vm mix``
 
-The output will look similar to the below table.::
+``firewheel vm mix --format json``
+
+The table output will look similar to the below.::
 
     +------------------------------------------------+-------------+----------------------+-------+
     |                    VM Image                    | Power State |  VM Resource State   | Count |

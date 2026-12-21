@@ -1,4 +1,5 @@
 import os
+import copy
 import pprint
 from pathlib import Path
 from datetime import datetime, timezone
@@ -365,6 +366,33 @@ class ModelComponent:
             return []
 
         return self.manifest["model_components"]["depends"]
+
+    def describe(self, grouping=None):
+        """Return a description of this model component.
+
+        The returned mapping is a deep-copied snapshot, so modifying it does not
+        affect this model component.
+
+        Args:
+            grouping (int | None): Optional dependency graph grouping value.
+
+        Returns:
+            dict: Model component metadata useful for provenance and diagnostics.
+        """
+        description = {
+            "name": self.name,
+            "path": str(self.path),
+            "dependency_graph_id": self.get_dependency_graph_id(),
+            "grouping": grouping,
+            "manifest": self.manifest,
+            "arguments": self.arguments,
+            "attribute_depends": self.get_attribute_depends(),
+            "attribute_provides": self.get_attribute_provides(),
+            "attribute_precedes": self.get_attribute_precedes(),
+            "model_component_depends": self.get_model_component_depends(),
+            "model_component_precedes": self.get_model_component_precedes(),
+        }
+        return copy.deepcopy(description)
 
     def upload_files(self):
         """
