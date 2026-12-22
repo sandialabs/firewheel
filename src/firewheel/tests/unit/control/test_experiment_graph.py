@@ -1,7 +1,11 @@
 # pylint: disable=invalid-name
 
+import sys
+import types
 import random
 import unittest
+import multiprocessing
+from unittest.mock import patch
 
 from firewheel.control.experiment_graph import (
     Edge,
@@ -250,6 +254,69 @@ class ExperimentGraphTestCase(unittest.TestCase):
 
         self.g.filtered_all_pairs_shortest_path(
             vertex_filter=vfilter, path_action=action, num_workers=1
+        )
+
+    @unittest.skipUnless(
+        "forkserver" in multiprocessing.get_all_start_methods(),
+        "forkserver start method is unavailable on this platform",
+    )
+    def test_filtered_all_pairs_shortest_path_decorated_forkserver(self):
+        """
+        Regression test: model component objects are loaded from file paths and
+        registered only in the parent's ``sys.modules`` (see
+        ``ModelComponentManager._import_model_component_objects``). Worker
+        processes started via ``forkserver`` (or ``spawn``) cannot import those
+        modules, so the graph handed to workers must not contain decorated
+        objects.
+        """
+        # Mimic a model component objects module, e.g. ``caida.parse``, which
+        # has no importable parent package.
+        mc_module_name = "fake_mc.objects"
+        mc_module = types.ModuleType(mc_module_name)
+
+        class FakeMCObject:
+            def fake_method(self):
+                return True
+
+        FakeMCObject.__module__ = mc_module_name
+        FakeMCObject.__qualname__ = "FakeMCObject"
+        mc_module.FakeMCObject = FakeMCObject
+        sys.modules[mc_module_name] = mc_module
+        self.addCleanup(sys.modules.pop, mc_module_name, None)
+
+        vertices = []
+        for name in ("v1", "v2", "v3"):
+            vertex = Vertex(self.g)
+            vertex.name = name
+            vertex.decorate(FakeMCObject)
+            vertices.append(vertex)
+        Edge(vertices[0], vertices[1])
+        Edge(vertices[1], vertices[2])
+
+        found_paths = {}
+
+        def action(source, dest, path):
+            found_paths[(source.name, dest.name)] = [v.name for v in path]
+
+        forkserver_context = multiprocessing.get_context("forkserver")
+        with patch(
+            "firewheel.control.experiment_graph.multiprocessing.get_context",
+            return_value=forkserver_context,
+        ):
+            self.g.filtered_all_pairs_shortest_path(
+                vertex_filter=lambda vertex: vertex.name != "v2",
+                path_action=action,
+                num_workers=2,
+            )
+
+        self.assertEqual(
+            found_paths,
+            {
+                ("v1", "v1"): ["v1"],
+                ("v1", "v3"): ["v1", "v2", "v3"],
+                ("v3", "v1"): ["v3", "v2", "v1"],
+                ("v3", "v3"): ["v3"],
+            },
         )
 
     # pylint: disable=unused-argument

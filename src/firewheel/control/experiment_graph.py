@@ -1645,6 +1645,14 @@ class ExperimentGraph:
         # Identify NetworkX graph ID values for stability in worker processes
         vertex_ids = {vertex.graph_id for vertex in vertices}
 
+        # Workers only need the graph topology. Passing ``self.g`` directly would
+        # require pickling every Vertex/Edge object (and their decorators), which
+        # fails for model component objects under the ``spawn``/``forkserver``
+        # start methods because those modules exist only in this process.
+        topology = self.g.__class__()
+        topology.add_nodes_from(self.g.nodes)
+        topology.add_edges_from(self.g.edges)
+
         workers = []
         context = multiprocessing.get_context()
         source_queue = context.Queue()
@@ -1654,7 +1662,7 @@ class ExperimentGraph:
         for _ in range(num_workers):
             proc = context.Process(
                 target=_compute_filtered_paths,
-                args=(self.g, vertex_ids, source_queue, path_queue),
+                args=(topology, vertex_ids, source_queue, path_queue),
             )
             proc.start()
             workers.append(proc)
