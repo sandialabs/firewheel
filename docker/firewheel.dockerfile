@@ -54,7 +54,7 @@ RUN export DEBIAN_FRONTEND=noninteractive && \
     apt-get install -y sudo git git-lfs build-essential tar net-tools procps tmux \
                         ethtool libpcap-dev openvswitch-switch qemu-kvm qemu-utils \
                         dnsmasq ntfs-3g iproute2 qemu-system-x86 software-properties-common \
-                        dosfstools openssh-server locales locales-all python3.10 python3.10-venv \
+                        dosfstools openssh-server locales locales-all python3.12 python3.12-venv \
                         vim psmisc iputils-ping && \
     apt-get clean && rm -rf /var/lib/apt/lists/* || { echo "Package installation failed"; exit 1; }
 
@@ -87,7 +87,7 @@ RUN useradd --no-log-init --create-home --shell /bin/bash --user-group --uid $US
 # --#--#--#--#--#--#--#--#--#--#--#--#--#--#--#--#--#--#--#--#--#--#--#--#-- #
 
 ## Firewheel installation
-RUN bash -c "python3.10 -m venv /fwpy \
+RUN bash -c "python3.12 -m venv /fwpy \
     && source /fwpy/bin/activate \
     && python3 -m pip install --upgrade wheel setuptools pip \
     && python3 -m pip install --upgrade ${FW_PACKAGE_SRC} \
